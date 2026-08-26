@@ -146,7 +146,11 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
 /// valide, la persiste. Toute autre issue (clé refusée par LicenseGate, ou
 /// serveur injoignable) est une vraie erreur propagée au frontend.
 #[tauri::command]
-pub async fn activate_license(app: AppHandle, state: State<'_, AppState>, key: String) -> AppResult<LicenseStatus> {
+pub async fn activate_license(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+) -> AppResult<LicenseStatus> {
     let key = key.trim().to_string();
     if key.is_empty() {
         return Err(AppError::LicenseInvalid("clé vide".to_string()));

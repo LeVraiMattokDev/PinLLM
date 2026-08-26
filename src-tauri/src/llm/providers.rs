@@ -12,6 +12,12 @@ pub enum ProviderKind {
     OpenAiCompatible,
     Anthropic,
     Gemini,
+    /// "Claude Code (claude -p)" — pas un appel HTTP mais l'invocation locale
+    /// du binaire `claude` (voir `llm::claude_cli`). Réutilise volontairement
+    /// `default_base_url`/`base_url_configurable` pour représenter le nom ou
+    /// chemin de l'exécutable plutôt qu'une URL — la résolution de surcharge
+    /// utilisateur (`provider_overrides`) marche alors sans code dédié.
+    ClaudeCli,
 }
 
 /// Paramètres du flux OAuth PKCE d'un fournisseur qui délivre une clé API en
@@ -153,6 +159,20 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: false,
         oauth: None,
         docs_url: "",
+    },
+    ProviderDefinition {
+        id: "claude-code",
+        name: "Claude Code (claude -p)",
+        kind: ProviderKind::ClaudeCli,
+        // Nom/chemin de l'exécutable, pas une URL — résolu via le PATH par
+        // défaut. Modifiable si l'utilisateur a installé la CLI ailleurs.
+        default_base_url: "claude",
+        base_url_configurable: true,
+        // Authentification déjà gérée par la CLI elle-même (`claude login`
+        // ou ANTHROPIC_API_KEY) — jamais par le trousseau OS de PinLLM.
+        api_key_required: false,
+        oauth: None,
+        docs_url: "https://docs.claude.com/en/docs/claude-code",
     },
 ];
 

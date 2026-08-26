@@ -39,6 +39,8 @@ export interface ChatResponse {
   toolCalls: ToolCall[];
   stopReason: StopReason;
   usage?: Usage;
+  /** Uniquement renseigné par le fournisseur "Claude Code (claude -p)" — voir agentLoop.ts. */
+  sessionId?: string;
 }
 
 export interface ModelInfo {
@@ -50,7 +52,7 @@ export interface ModelInfo {
 // providers existent, avec quelle URL/authentification) vit uniquement côté
 // Rust ; le frontend le récupère via `list_providers` plutôt que de le
 // dupliquer ici (une seule source de vérité, voir commands/providers.rs).
-export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini";
+export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini" | "claudeCli";
 
 export interface ProviderInfo {
   id: string;

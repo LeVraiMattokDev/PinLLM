@@ -54,8 +54,8 @@ export const tauriApi: PinLLMApi = {
   listModels: (provider) => invoke<ModelInfo[]>("list_models", { provider }),
   connectProviderOAuth: (provider) => invoke<void>("connect_provider_oauth", { provider }),
 
-  chatCompletion: (provider, model, messages, tools, temperature) =>
-    invoke<ChatResponse>("chat_completion", { provider, model, messages, tools, temperature }),
+  chatCompletion: (provider, model, messages, tools, temperature, sessionId) =>
+    invoke<ChatResponse>("chat_completion", { provider, model, messages, tools, temperature, sessionId }),
 
   recordActionStat: (kind, status) => invoke<void>("record_action_stat", { kind, status }),
   getUsageStats: (days) => invoke<UsageStats>("get_usage_stats", { days }),

@@ -53,7 +53,9 @@ export interface PinLLMApi {
     model: string,
     messages: ChatMessage[],
     tools: ToolSpec[],
-    temperature?: number
+    temperature?: number,
+    /** Continuité de session CLI — uniquement significatif pour "Claude Code (claude -p)". */
+    sessionId?: string
   ): Promise<ChatResponse>;
 
   recordActionStat(kind: string, status: string): Promise<void>;

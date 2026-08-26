@@ -17,6 +17,7 @@ use super::require_license;
 /// C'est le seul point de contrôle de la licence (voir `require_license`) :
 /// rien de ce que fait l'agent ne dépend d'un autre point d'entrée.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn chat_completion(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -25,6 +26,7 @@ pub async fn chat_completion(
     messages: Vec<ChatMessage>,
     tools: Vec<ToolSpec>,
     temperature: Option<f32>,
+    session_id: Option<String>,
 ) -> AppResult<ChatResponse> {
     require_license(&state)?;
 
@@ -36,8 +38,24 @@ pub async fn chat_completion(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| def.default_base_url.to_string());
 
-    let response =
-        llm::dispatch(&state.http_client, &provider, &base_url, &model, &messages, &tools, temperature).await?;
+    // Uniquement utilisé par le fournisseur "Claude Code (claude -p)"
+    // (dossier borné pour ses propres outils, voir `llm::claude_cli`) —
+    // `None` accepté sans erreur pour tous les autres (mode Chat sans
+    // workspace, ou fournisseur HTTP classique qui l'ignore).
+    let workspace_root = state.workspace_root.lock().unwrap().clone();
+
+    let response = llm::dispatch(
+        &state.http_client,
+        &provider,
+        &base_url,
+        &model,
+        &messages,
+        &tools,
+        temperature,
+        workspace_root.as_deref(),
+        session_id.as_deref(),
+    )
+    .await?;
     // L'échec d'écriture des stats ne doit jamais faire échouer la réponse au LLM.
     let _ = usage::record_model_usage(&app, &provider, &model, response.usage.as_ref());
     Ok(response)

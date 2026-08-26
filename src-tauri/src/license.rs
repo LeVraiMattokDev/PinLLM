@@ -125,7 +125,9 @@ pub async fn verify_online(client: &reqwest::Client, license_key: &str) -> AppRe
 
     let pub_key = public_key()?;
     match body.get("signedChallenge").and_then(|s| s.as_str()) {
-        Some(signed) if verify_challenge_signature(&challenge, signed, &pub_key) => Ok(LicenseCheckResult::Valid),
+        Some(signed) if verify_challenge_signature(&challenge, signed, &pub_key) => {
+            Ok(LicenseCheckResult::Valid)
+        }
         _ => Ok(LicenseCheckResult::Unauthenticated),
     }
 }

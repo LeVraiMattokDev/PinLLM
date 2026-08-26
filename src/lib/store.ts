@@ -32,6 +32,8 @@ interface PinLLMState {
   messages: ChatMessage[];
   actionLog: ActionLogEntry[];
   agentRunning: boolean;
+  /** Continuité de session CLI pour "Claude Code (claude -p)" — voir agentLoop.ts. */
+  claudeSessionId: string | null;
 
   pendingConfirmation: PendingConfirmation | null;
 
@@ -59,6 +61,8 @@ interface PinLLMState {
 
   addMessage: (m: ChatMessage) => void;
   clearConversation: () => void;
+
+  setClaudeSessionId: (id: string | null) => void;
 
   addActionLogEntry: (e: ActionLogEntry) => void;
   updateActionLogEntry: (id: string, patch: Partial<ActionLogEntry>) => void;
@@ -93,6 +97,7 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   messages: [],
   actionLog: [],
   agentRunning: false,
+  claudeSessionId: null,
 
   pendingConfirmation: null,
 
@@ -123,7 +128,9 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   setMode: (mode) => set({ mode }),
 
   addMessage: (m) => set((state) => ({ messages: [...state.messages, m] })),
-  clearConversation: () => set({ messages: [], actionLog: [] }),
+  clearConversation: () => set({ messages: [], actionLog: [], claudeSessionId: null }),
+
+  setClaudeSessionId: (id) => set({ claudeSessionId: id }),
 
   addActionLogEntry: (e) => set((state) => ({ actionLog: [...state.actionLog, e] })),
   updateActionLogEntry: (id, patch) =>

@@ -123,6 +123,16 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     oauthAvailable: false,
     docsUrl: "",
   },
+  {
+    id: "claude-code",
+    name: "Claude Code (claude -p)",
+    kind: "claudeCli",
+    baseUrl: "claude",
+    baseUrlConfigurable: true,
+    apiKeyRequired: false,
+    oauthAvailable: false,
+    docsUrl: "https://docs.claude.com/en/docs/claude-code",
+  },
 ];
 
 const MOCK_MODELS: Record<string, ModelInfo[]> = {
@@ -139,6 +149,12 @@ const MOCK_MODELS: Record<string, ModelInfo[]> = {
   google: [
     { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
     { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  ],
+  "claude-code": [
+    { id: "sonnet", label: "Claude Sonnet (dernier)" },
+    { id: "opus", label: "Claude Opus (dernier)" },
+    { id: "haiku", label: "Claude Haiku (dernier)" },
+    { id: "fable", label: "Claude Fable (dernier)" },
   ],
 };
 

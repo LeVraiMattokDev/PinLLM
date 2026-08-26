@@ -208,9 +208,17 @@ async function runTool(toolCall: ToolCall): Promise<string> {
  * n'ont rien à voir avec le dossier de travail.
  */
 async function sendChatMessage(): Promise<void> {
-  const { provider, model, messages, settings } = usePinLLMStore.getState();
-  const response = await api.chatCompletion(provider, model, messages, [], settings.temperature ?? undefined);
+  const { provider, model, messages, settings, claudeSessionId } = usePinLLMStore.getState();
+  const response = await api.chatCompletion(
+    provider,
+    model,
+    messages,
+    [],
+    settings.temperature ?? undefined,
+    claudeSessionId ?? undefined
+  );
   usePinLLMStore.getState().addMessage({ role: "assistant", content: response.content });
+  if (response.sessionId) usePinLLMStore.getState().setClaudeSessionId(response.sessionId);
 }
 
 /**
@@ -224,7 +232,7 @@ async function sendWorkMessage(): Promise<void> {
   const maxIterations = usePinLLMStore.getState().settings.maxToolIterations;
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const { provider, model, messages, settings } = usePinLLMStore.getState();
+    const { provider, model, messages, settings, claudeSessionId } = usePinLLMStore.getState();
     const fullMessages: ChatMessage[] = [
       { role: "system", content: buildWorkSystemPrompt(workspaceName) },
       ...messages,
@@ -235,8 +243,11 @@ async function sendWorkMessage(): Promise<void> {
       model,
       fullMessages,
       TOOL_SPECS,
-      settings.temperature ?? undefined
+      settings.temperature ?? undefined,
+      claudeSessionId ?? undefined
     );
+
+    if (response.sessionId) usePinLLMStore.getState().setClaudeSessionId(response.sessionId);
 
     usePinLLMStore.getState().addMessage({
       role: "assistant",
