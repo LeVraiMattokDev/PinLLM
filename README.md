@@ -10,7 +10,7 @@ Ce qui est en place dans ce commit initial :
 - Outils agentiques de base côté Rust : `read_file`, `list_dir`, `create_file`, `edit_file` (recherche/remplacement), `execute_command`, tous sandboxés au dossier de travail sélectionné.
 - Confirmation utilisateur obligatoire (modale) avant `create_file`, `edit_file`, `execute_command`. `read_file`/`list_dir` s'exécutent automatiquement (lecture seule) mais restent journalisées.
 - Historique des écritures avec undo (restauration du contenu précédent, ou suppression si le fichier venait d'être créé). Les commandes shell ne sont pas annulables.
-- **10 fournisseurs LLM** (OpenAI, Anthropic, Google Gemini, Mistral, Groq, DeepSeek, xAI, OpenRouter, Ollama local, personnalisé compatible OpenAI) via un registre unique côté Rust — voir [Fournisseurs LLM](#fournisseurs-llm) plus bas. Stockage des clés via le trousseau natif de l'OS (`keyring`).
+- **11 fournisseurs LLM** (OpenAI, Anthropic, Google Gemini, Mistral, Groq, DeepSeek, xAI, OpenRouter, Ollama local, personnalisé compatible OpenAI, **Claude Code `claude -p`**) via un registre unique côté Rust — voir [Fournisseurs LLM](#fournisseurs-llm) plus bas. Stockage des clés via le trousseau natif de l'OS (`keyring`) — sauf Claude Code, qui n'en a pas (authentification gérée par la CLI elle-même).
 - **Connexion OAuth** pour OpenRouter (le seul fournisseur de la liste qui expose un flux OAuth public pour l'accès API) — PKCE via un petit serveur local éphémère, sans dépendance externe.
 - Liste de modèles récupérée **en direct** depuis l'API de chaque fournisseur (jamais de liste figée dans le code, qui deviendrait fausse au premier changement de gamme des providers).
 - Interface "chat agent" avec journal d'actions en temps réel (façon Claude Code), boucle agentique multi-outils côté frontend.
@@ -25,12 +25,12 @@ Ce qui n'est **pas** implémenté (hors scope de cette première passe, voir le 
 
 ## Prérequis & lancement
 
-Cette machine de développement n'a que Node.js — pas de toolchain Rust installé. Pour lancer l'app :
-
-1. Installer Rust : https://rustup.rs (puis redémarrer le terminal).
+1. Installer Rust si besoin : https://rustup.rs (puis redémarrer le terminal — `cargo --version` doit fonctionner).
 2. Sous Windows, l'outil de build C++ de Visual Studio est requis par Tauri (Build Tools for Visual Studio, workload "Desktop development with C++"), et WebView2 (déjà présent sur cette machine, Windows 11 l'inclut nativement).
 3. `npm install`
 4. `npm run tauri dev` — compile le backend Rust et lance la fenêtre native.
+
+Vérification rapide que tout est en ordre côté Rust : `cd src-tauri && cargo build && cargo test` — doit compiler et faire passer tous les tests (sandboxing, vérification de licence) sans avertissement (`cargo clippy --all-targets` et `cargo fmt --check` doivent aussi être silencieux, voir [Conventions & qualité](#conventions--qualité)).
 
 Prévisualiser l'UI seule dans un navigateur, sans backend Rust (pratique en dev) :
 
@@ -90,6 +90,7 @@ PinLLM/
 - **Confirmation utilisateur** : `create_file`, `edit_file`, `execute_command` affichent une modale avec le détail exact de l'action (diff / commande) avant tout appel Rust. C'est une barrière UX, complémentaire du sandboxing — pas un remplacement : le sandboxing protège même si l'utilisateur clique vite.
 - **Commandes shell** : _pas_ sandboxées structurellement (un shell peut agir en dehors du `cwd`) — la seule protection est la confirmation explicite, documentée comme telle dans l'UI plutôt que de faire une fausse promesse de sécurité.
 - **Licence** : `chat_completion` (le seul point d'entrée réellement nécessaire, voir [Licence](#licence)) refuse tout appel sans licence valide (vérifiée en ligne auprès de LicenseGate, avec tolérance hors-ligne temporaire — voir [Licence](#licence)). Comme pour la confirmation ci-dessus, c'est une barrière côté commande Tauri, pas un DRM anti-contournement — un appel `invoke()` forgé depuis les devtools reste possible, même classe de limite qu'un contournement de la modale de confirmation.
+- **Exception explicite : Claude Code (`claude -p`)** — les deux garanties ci-dessus (sandboxing structurel, confirmation avant action) ne s'appliquent **pas** quand ce fournisseur est sélectionné en mode Work : sa CLI ne peut pas renvoyer ses tool-calls à PinLLM pour confirmation individuelle, donc Claude Code exécute lui-même lecture/écriture/commandes, borné au dossier de travail par ses propres mécanismes (`--add-dir`), pas ceux de PinLLM. Voir [Fournisseurs LLM](#fournisseurs-llm) pour le détail — c'est un choix explicite de l'utilisateur (ce fournisseur, ce mode), jamais un défaut silencieux.
 
 ## Fournisseurs LLM
 
@@ -100,6 +101,14 @@ Le registre (`src-tauri/src/llm/providers.rs`) est la **source unique de vérit�
 | OpenAI, Mistral, Groq, DeepSeek, xAI, OpenRouter, Ollama (local), personnalisé | Compatible OpenAI (`/chat/completions`) — un seul client Rust les sert tous                                                                                                                                      | Clé API (optionnelle pour Ollama / personnalisé) |
 | Anthropic                                                                      | Messages API                                                                                                                                                                                                     | Clé API                                          |
 | Google Gemini                                                                  | `generateContent` — API historique encore supportée, volontairement choisie plutôt que la nouvelle Interactions API de Google (2026), moins éprouvée à ce stade — voir le commentaire en tête de `llm/gemini.rs` | Clé API                                          |
+| Claude Code (`claude -p`)                                                      | Pas une API HTTP : invocation locale du binaire `claude` en mode non-interactif — voir `llm/claude_cli.rs`                                                                                                       | Aucune (gérée par la CLI elle-même)              |
+
+**Claude Code (`claude -p`) — modèle de confiance différent des autres fournisseurs.** Recherché explicitement avant implémentation : la CLI `-p` ne peut **pas** renvoyer ses tool-calls à PinLLM pour confirmation individuelle (cette interception n'existe que dans le SDK Agent séparé, `claude-agent-sdk`, pas exposée par la CLI). Conséquence assumée :
+
+- **Mode Chat** — texte seul, tous les outils explicitement refusés (`--allowedTools ""`, `--permission-mode dontAsk`) : même contrat "réponse simple" que les autres fournisseurs.
+- **Mode Work** — Claude Code exécute lui-même ses outils (lecture, écriture, commandes shell), borné au dossier de travail (`--add-dir` + `cwd`), **sans passer par la modale de confirmation PinLLM ni le sandboxing `workspace::resolve_in_workspace`** qui protègent tous les autres fournisseurs. C'est un choix explicite de l'utilisateur (pas un défaut caché) : chaque appel renvoie `stop_reason: "stop"` avec `tool_calls` vide, donc `agentLoop.ts` n'a rien à exécuter lui-même pour ce fournisseur.
+- **Continuité de session** : `--resume <session_id>` (renvoyé par la CLI à chaque appel, stocké côté frontend) plutôt que de re-sérialiser toute la conversation — seul le dernier message utilisateur est transmis, le reste du contexte vit dans la session `claude` elle-même.
+- **Modèles** : alias figés (`sonnet`/`opus`/`haiku`/`fable`, voir `claude_cli::models`) — aucune API de listage n'existe côté CLI, contrairement aux autres fournisseurs.
 
 **Connexion OAuth (OpenRouter uniquement).** Recherché explicitement avant implémentation : parmi tous les fournisseurs listés, **seul OpenRouter** expose un flux OAuth public destiné à des apps tierces pour obtenir un accès API (PKCE, documenté sur `openrouter.ai/docs`) — les autres (OpenAI, Anthropic, Mistral, Google, Groq, DeepSeek, xAI) sont exclusivement à clé API pour cet usage. Le flux OpenRouter renvoie directement une clé API permanente (pas de token à rafraîchir) : `oauth.rs` ouvre le navigateur système, écoute une seule redirection sur un port local éphémère (`127.0.0.1`, jamais exposé au réseau), échange le code contre la clé, puis la stocke via le même chemin que `save_api_key`. Aucune autre "connexion OAuth" n'a été ajoutée pour les autres fournisseurs précisément parce qu'ils n'en proposent pas — mieux vaut l'absence du bouton qu'un bouton qui ne fait rien de réel.
 
