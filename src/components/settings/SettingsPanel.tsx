@@ -12,6 +12,14 @@ import PrivacyTab from "./PrivacyTab";
 
 type TabId = "general" | "providers" | "agent" | "budget" | "license" | "privacy";
 
+/** Champs ambiants (écrits par TitleBar.tsx, jamais par un onglet) — voir leur usage plus bas. */
+function withoutAmbientFields(s: AppSettings): Omit<AppSettings, "lastProvider" | "lastModel"> {
+  const rest = { ...s };
+  delete (rest as Partial<AppSettings>).lastProvider;
+  delete (rest as Partial<AppSettings>).lastModel;
+  return rest;
+}
+
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "general", label: "Général" },
   { id: "providers", label: "Fournisseurs" },
@@ -51,14 +59,26 @@ export default function SettingsPanel() {
 
   if (!open) return null;
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(storedSettings);
+  // lastProvider/lastModel ne sont édités par aucun onglet — TitleBar.tsx
+  // les écrit directement sur `settings` en tâche de fond, y compris
+  // pendant que ce panneau reste ouvert. Les exclure de la comparaison
+  // "dirty" et toujours reprendre leur toute dernière valeur à
+  // l'enregistrement évite qu'un Save déclenché pour un tout autre champ
+  // n'écrase silencieusement un changement ambiant survenu entre-temps.
+  const dirty =
+    JSON.stringify(withoutAmbientFields(draft)) !== JSON.stringify(withoutAmbientFields(storedSettings));
 
   async function save() {
     setSaving(true);
     setSaveError(null);
     try {
-      await api.saveSettings(draft);
-      setStoredSettings(draft);
+      const payload: AppSettings = {
+        ...draft,
+        lastProvider: storedSettings.lastProvider,
+        lastModel: storedSettings.lastModel,
+      };
+      await api.saveSettings(payload);
+      setStoredSettings(payload);
     } catch (e) {
       setSaveError(errorMessage(e));
     } finally {
@@ -86,7 +106,12 @@ export default function SettingsPanel() {
           </div>
           <div className="settings-content">
             {tab === "general" && <GeneralTab settings={draft} onChange={patchDraft} />}
-            {tab === "providers" && <ProvidersTab />}
+            {/* Reste monté (juste masqué) plutôt que démonté comme les autres onglets :
+                ApiKeyField/ClaudeCliField gardent leur saisie en cours dans un état local
+                non lifté — un démontage la perdrait silencieusement en changeant d'onglet. */}
+            <div style={{ display: tab === "providers" ? "block" : "none" }}>
+              <ProvidersTab />
+            </div>
             {tab === "agent" && <AgentTab settings={draft} onChange={patchDraft} />}
             {tab === "budget" && <BudgetTab settings={draft} onChange={patchDraft} />}
             {tab === "license" && <LicenseTab />}

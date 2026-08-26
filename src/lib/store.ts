@@ -117,7 +117,11 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
       providers: list,
       provider: state.provider || list[0]?.id || "",
     })),
-  setProvider: (id) => set({ provider: id, model: "", models: [], modelsError: null }),
+  // claudeSessionId est purgé ici : c'est un identifiant de session propre à
+  // la CLI Claude Code (--resume) — changer de fournisseur en cours de
+  // conversation ne doit jamais faire "reprendre" une session Claude Code
+  // devenue obsolète/hors contexte au prochain retour sur ce fournisseur.
+  setProvider: (id) => set({ provider: id, model: "", models: [], modelsError: null, claudeSessionId: null }),
   setApiKeyStatus: (s) => set({ apiKeyStatus: s }),
 
   setModels: (list) => set({ models: list }),
@@ -139,7 +143,14 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
     })),
 
   setAgentRunning: (running) => set({ agentRunning: running }),
-  setPendingConfirmation: (pc) => set({ pendingConfirmation: pc }),
+  // Ferme Paramètres/Statistiques dès qu'une confirmation devient en
+  // attente : les trois modales partagent le même z-index (voir global.css),
+  // donc un panneau déjà ouvert cacherait sinon la confirmation derrière lui
+  // — l'agent semblerait bloqué sans qu'aucune raison ne soit visible.
+  setPendingConfirmation: (pc) =>
+    set(
+      pc ? { pendingConfirmation: pc, settingsOpen: false, statsOpen: false } : { pendingConfirmation: pc }
+    ),
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   setStatsOpen: (open) => set({ statsOpen: open }),

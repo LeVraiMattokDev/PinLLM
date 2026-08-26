@@ -5,21 +5,28 @@
 //! gère et ne voit aucune clé.
 //!
 //! **Mode Chat** (aucun outil envoyé par `agentLoop.ts`) : `-p` texte seul,
-//! tous les outils explicitement refusés (`--allowedTools ""`,
-//! `--permission-mode dontAsk`) — même contrat "réponse simple" que les
-//! autres fournisseurs en mode Chat.
+//! tous les outils explicitement désactivés via `--tools ""` — même
+//! contrat "réponse simple" que les autres fournisseurs en mode Chat.
+//! `--allowedTools`/`--permission-mode` ne suffisent PAS pour ça : ils ne
+//! gouvernent que les prompts de permission, pas la disponibilité des
+//! outils (piège vérifié empiriquement, voir le commentaire dans
+//! `chat_completion` — un premier correctif utilisait `--allowedTools ""`
+//! et laissait en réalité un accès complet en lecture/écriture/shell).
 //!
 //! **Mode Work** (outils envoyés) : `claude -p` ne peut PAS renvoyer ses
 //! tool-calls à PinLLM pour confirmation individuelle — limitation vérifiée
 //! avant implémentation : cette interception n'existe que dans le SDK
 //! Agent (`claude-agent-sdk`), un produit séparé de la CLI, pas exposée par
 //! `-p`. Claude Code exécute donc lui-même ses outils (lecture/écriture/
-//! shell), borné au dossier de travail (`--add-dir` + `current_dir`) — un
-//! modèle de confiance délibérément différent des autres fournisseurs
-//! (choix explicite de l'utilisateur, voir README, section Fournisseurs).
-//! Le `ChatResponse` renvoyé à PinLLM a toujours `stop_reason: "stop"` et
-//! `tool_calls` vide : `agentLoop.ts` n'a rien à exécuter lui-même pour ce
-//! fournisseur, la boucle agentique s'arrête après ce seul aller-retour.
+//! shell — `--tools Read,Write,Edit,Bash,Glob,Grep`, pas plus, voir
+//! remarque ci-dessus sur pourquoi c'est `--tools` et pas `--allowedTools`
+//! qui borne réellement l'ensemble), borné au dossier de travail
+//! (`--add-dir` + `current_dir`) — un modèle de confiance délibérément
+//! différent des autres fournisseurs (choix explicite de l'utilisateur,
+//! voir README, section Fournisseurs). Le `ChatResponse` renvoyé à PinLLM a
+//! toujours `stop_reason: "stop"` et `tool_calls` vide : `agentLoop.ts` n'a
+//! rien à exécuter lui-même pour ce fournisseur, la boucle agentique
+//! s'arrête après ce seul aller-retour.
 //!
 //! **Continuité de session** : chaque appel renvoie un `session_id` (champ
 //! du JSON de sortie de la CLI) réutilisé au tour suivant via `--resume`,
@@ -112,14 +119,32 @@ pub async fn chat_completion(
     cmd.arg("--output-format").arg("json");
     cmd.arg("--model").arg(model_alias(model));
 
-    if allow_tools {
-        let root = workspace_root.expect("vérifié ci-dessus");
-        cmd.arg("--allowedTools").arg("Read,Write,Edit,Bash,Glob,Grep");
-        cmd.arg("--permission-mode").arg("bypassPermissions");
+    // Le dossier de travail est appliqué indépendamment de `allow_tools` —
+    // défense en profondeur : même si la CLI accordait un jour un accès aux
+    // outils par défaut malgré `--tools ""`, le process resterait borné au
+    // bon dossier plutôt que d'hériter du cwd du process PinLLM lui-même.
+    if let Some(root) = workspace_root {
         cmd.arg("--add-dir").arg(root);
         cmd.current_dir(root);
+    }
+
+    // IMPORTANT : `--allowedTools` + `--permission-mode` ne gouvernent que
+    // les PROMPTS de permission, pas la disponibilité des outils — vérifié
+    // empiriquement contre le vrai binaire `claude` avant ce correctif :
+    // avec `--allowedTools "" --permission-mode dontAsk`, le modèle a quand
+    // même lu un fichier et exécuté une commande shell (aucune permission
+    // refusée). Le flag qui contrôle réellement quels outils existent dans
+    // la session est `--tools` (`--tools ""` désactive tous les outils,
+    // confirmé par `claude --help` et par test direct). Sans lui, le mode
+    // Chat (censé n'avoir aucun outil) avait en réalité un accès complet en
+    // lecture/écriture/shell, et le mode Work avait accès à l'ensemble des
+    // outils par défaut (WebFetch, WebSearch, Task…) plutôt qu'aux six
+    // listés ci-dessous.
+    if allow_tools {
+        cmd.arg("--tools").arg("Read,Write,Edit,Bash,Glob,Grep");
+        cmd.arg("--permission-mode").arg("bypassPermissions");
     } else {
-        cmd.arg("--allowedTools").arg("");
+        cmd.arg("--tools").arg("");
         cmd.arg("--permission-mode").arg("dontAsk");
     }
 

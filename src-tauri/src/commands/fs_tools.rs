@@ -6,7 +6,7 @@ use crate::history::{self, HistoryAction, HistoryEntry};
 use crate::state::AppState;
 use crate::workspace::resolve_in_workspace;
 
-use super::require_workspace;
+use super::{require_license, require_workspace};
 
 const MAX_READ_BYTES: usize = 2 * 1024 * 1024; // 2 Mo, au-delà on tronque plutôt que de saturer le contexte du LLM
 
@@ -39,6 +39,7 @@ pub struct DirEntryInfo {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
 }
 
@@ -100,14 +101,34 @@ fn record_write(
 /// Crée un fichier, ou écrase intégralement un fichier existant. La
 /// confirmation utilisateur ("cette action va écraser X") est portée par le
 /// frontend AVANT cet appel ; ici on applique juste le sandboxing + on
-/// archive l'ancien contenu pour permettre l'undo.
+/// archive l'ancien contenu pour permettre l'undo. Point de contrôle de
+/// licence : même garde que `chat_completion`, pour que cette commande ne
+/// soit pas atteignable sans licence via un appel `invoke()` direct
+/// (devtools ou autre) qui contournerait la boucle agentique normale.
 #[tauri::command]
 pub fn create_file(state: State<'_, AppState>, path: String, content: String) -> AppResult<WriteResult> {
+    require_license(&state)?;
     let root = require_workspace(&state)?;
     let safe = resolve_in_workspace(&root, &path)?;
 
     let previous_content = if safe.absolute.exists() {
-        Some(String::from_utf8_lossy(&std::fs::read(&safe.absolute)?).to_string())
+        // `String::from_utf8` strict, pas `from_utf8_lossy` : un fichier
+        // binaire existant écrasé silencieusement produirait un
+        // enregistrement d'undo tronqué/corrompu (remplacement lossy des
+        // octets invalides) qu'`undo_action` réécrirait plus tard tel quel,
+        // corrompant définitivement le fichier original. On refuse plutôt
+        // l'écrasement — même choix de sécurité qu'`edit_file`, qui échoue
+        // déjà proprement sur un fichier non-UTF-8 via `read_to_string`.
+        let bytes = std::fs::read(&safe.absolute)?;
+        match String::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(_) => {
+                return Err(AppError::InvalidPath(format!(
+                    "'{}' n'est pas un fichier texte (UTF-8) — create_file ne peut pas l'écraser sans corrompre l'historique d'annulation",
+                    safe.display
+                )))
+            }
+        }
     } else {
         None
     };
@@ -125,7 +146,8 @@ pub fn create_file(state: State<'_, AppState>, path: String, content: String) ->
 /// Remplace une sous-chaîne unique dans un fichier existant (recherche exacte,
 /// pas de regex — même logique que l'outil "Edit" de Claude Code). Échoue si
 /// la chaîne est absente ou ambiguë, sauf si `replace_all` est demandé, pour
-/// éviter qu'un LLM modifie silencieusement le mauvais passage.
+/// éviter qu'un LLM modifie silencieusement le mauvais passage. Même point
+/// de contrôle de licence que `create_file` — voir son commentaire.
 #[tauri::command]
 pub fn edit_file(
     state: State<'_, AppState>,
@@ -134,6 +156,7 @@ pub fn edit_file(
     replace: String,
     replace_all: Option<bool>,
 ) -> AppResult<WriteResult> {
+    require_license(&state)?;
     let root = require_workspace(&state)?;
     let safe = resolve_in_workspace(&root, &path)?;
 
@@ -142,6 +165,15 @@ pub fn edit_file(
             "'{}' n'existe pas encore — utiliser create_file",
             safe.display
         )));
+    }
+    // Une recherche vide correspond à chaque frontière de caractère
+    // (sémantique documentée de `str::matches`/`str::replace`) : avec
+    // `replace_all`, ça intercalerait `replace` entre chaque caractère du
+    // fichier au lieu de faire quoi que ce soit de sensé. On la rejette
+    // explicitement plutôt que de laisser ce cas produire une corruption
+    // silencieuse ou un message d'erreur "N occurrences" trompeur.
+    if search.is_empty() {
+        return Err(AppError::InvalidPath("le texte recherché ne peut pas être vide".to_string()));
     }
     let original = std::fs::read_to_string(&safe.absolute)?;
     let occurrences = original.matches(search.as_str()).count();

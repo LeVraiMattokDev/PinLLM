@@ -162,7 +162,7 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
     },
     ProviderDefinition {
         id: "claude-code",
-        name: "Claude Code (claude -p)",
+        name: "Claude Code (CLI)",
         kind: ProviderKind::ClaudeCli,
         // Nom/chemin de l'exécutable, pas une URL — résolu via le PATH par
         // défaut. Modifiable si l'utilisateur a installé la CLI ailleurs.

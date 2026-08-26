@@ -72,7 +72,7 @@ export default function ClaudeCliField({ provider }: { provider: ProviderInfo })
         <strong>Mode Work.</strong> Claude Code agit directement dans le dossier de travail — lecture,
         écriture et commandes shell exécutées par lui-même, sans passer par les confirmations habituelles de
         PinLLM (limitation de sa CLI : elle ne peut pas renvoyer ses actions pour confirmation individuelle).
-        Voir le README, section Fournisseurs.
+        Le journal d'actions reste vide pour ce fournisseur — ce n'est pas un signe de blocage.
       </div>
     </div>
   );

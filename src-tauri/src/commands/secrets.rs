@@ -20,7 +20,7 @@ fn entry(provider: &str) -> AppResult<Entry> {
 #[tauri::command]
 pub fn save_api_key(provider: String, key: String) -> AppResult<()> {
     if key.trim().is_empty() {
-        return Err(AppError::InvalidPath("clé API vide".to_string()));
+        return Err(AppError::Validation("clé API vide".to_string()));
     }
     entry(&provider)?.set_password(&key)?;
     Ok(())

@@ -29,6 +29,7 @@ export default function TitleBar() {
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
   const clearConversation = usePinLLMStore((s) => s.clearConversation);
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
+  const pendingConfirmation = usePinLLMStore((s) => s.pendingConfirmation);
 
   const ready = useCurrentProviderReady();
 
@@ -158,10 +159,20 @@ export default function TitleBar() {
         )}
       </select>
 
-      <button className="icon-btn" onClick={() => setStatsOpen(true)} title="Statistiques">
+      <button
+        className="icon-btn"
+        onClick={() => setStatsOpen(true)}
+        title={pendingConfirmation ? "Une confirmation est en attente" : "Statistiques"}
+        disabled={!!pendingConfirmation}
+      >
         <IconStats />
       </button>
-      <button className="icon-btn" onClick={() => setSettingsOpen(true)} title="Paramètres">
+      <button
+        className="icon-btn"
+        onClick={() => setSettingsOpen(true)}
+        title={pendingConfirmation ? "Une confirmation est en attente" : "Paramètres"}
+        disabled={!!pendingConfirmation}
+      >
         <IconSettings />
       </button>
     </div>

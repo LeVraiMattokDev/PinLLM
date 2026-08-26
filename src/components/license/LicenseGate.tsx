@@ -31,6 +31,10 @@ export default function LicenseGate() {
         <IconLock width={26} height={26} />
       </div>
       <h1>Activer PinLLM</h1>
+      <p className="field-hint" style={{ marginBottom: 4 }}>
+        Agent IA de bureau multi-fournisseur (BYOK) — ta propre clé API, chez le fournisseur de ton choix,
+        jamais routée par un serveur tiers.
+      </p>
       <p>
         Colle ta clé de licence ci-dessous — elle est vérifiée en ligne auprès de LicenseGate. Une fois
         activée, l'appli reste utilisable hors-ligne (revérification périodique quand une connexion est

@@ -20,6 +20,7 @@ pub struct CommandResult {
     pub command: String,
     pub stdout: String,
     pub stderr: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     pub truncated: bool,
     pub history_id: String,

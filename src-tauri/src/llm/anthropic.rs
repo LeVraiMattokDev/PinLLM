@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::error::{AppError, AppResult};
 
 use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
-use super::ModelInfo;
+use super::{read_json_body, truncate_body_for_error, ModelInfo};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const DEFAULT_MAX_TOKENS: u32 = 4096;
@@ -120,10 +120,13 @@ pub async fn chat_completion(
         .await?;
 
     let status = resp.status();
-    let payload: serde_json::Value = resp.json().await?;
+    let (payload, raw_text) = read_json_body(resp).await?;
 
     if !status.is_success() {
-        let msg = payload["error"]["message"].as_str().unwrap_or("erreur inconnue de l'API Anthropic");
+        let msg = payload["error"]["message"]
+            .as_str()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| truncate_body_for_error(&raw_text));
         return Err(AppError::ProviderResponse(format!("Anthropic ({}): {}", status, msg)));
     }
 
@@ -185,9 +188,12 @@ pub async fn list_models(
         .await?;
 
     let status = resp.status();
-    let payload: serde_json::Value = resp.json().await?;
+    let (payload, raw_text) = read_json_body(resp).await?;
     if !status.is_success() {
-        let msg = payload["error"]["message"].as_str().unwrap_or("erreur inconnue de l'API Anthropic");
+        let msg = payload["error"]["message"]
+            .as_str()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| truncate_body_for_error(&raw_text));
         return Err(AppError::ProviderResponse(format!("Anthropic ({}): {}", status, msg)));
     }
 

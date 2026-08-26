@@ -68,7 +68,7 @@ pub fn set_provider_base_url(
 ) -> AppResult<ProviderInfo> {
     let def = providers::find(&provider)?;
     if !def.base_url_configurable {
-        return Err(AppError::InvalidPath(format!("l'URL de '{}' n'est pas modifiable", def.name)));
+        return Err(AppError::Validation(format!("l'URL de '{}' n'est pas modifiable", def.name)));
     }
     let value = ProviderOverride {
         base_url: Some(base_url).filter(|s| !s.trim().is_empty()),
@@ -101,7 +101,7 @@ pub async fn connect_provider_oauth(state: State<'_, AppState>, provider: String
     let def = providers::find(&provider)?;
     let oauth_config = def
         .oauth
-        .ok_or_else(|| AppError::InvalidPath(format!("'{}' ne propose pas de connexion OAuth", def.name)))?;
+        .ok_or_else(|| AppError::Validation(format!("'{}' ne propose pas de connexion OAuth", def.name)))?;
     let key = oauth::run_pkce_flow(&state.http_client, &oauth_config).await?;
     save_api_key(provider, key)
 }

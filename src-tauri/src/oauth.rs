@@ -81,7 +81,24 @@ fn wait_for_callback(server: tiny_http::Server) -> AppResult<String> {
             }
         };
 
-        let code = extract_query_param(request.url(), "code");
+        let Some(url) = parse_request_url(request.url()) else {
+            // URL illisible (ne devrait pas arriver depuis un vrai
+            // navigateur) — bruit, on ignore et on continue d'attendre.
+            let _ = request.respond(tiny_http::Response::empty(400));
+            continue;
+        };
+
+        // Seul `/callback` (l'unique chemin annoncé au fournisseur comme
+        // `redirect_uri`) peut porter une vraie réponse OAuth. Tout le
+        // reste (favicon, préchargement du navigateur…) est du bruit
+        // ignorable, à ne surtout pas confondre avec un refus explicite de
+        // l'utilisateur sur l'écran de consentement.
+        if url.path() != "/callback" {
+            let _ = request.respond(tiny_http::Response::empty(404));
+            continue;
+        }
+
+        let code = extract_query_param(&url, "code");
         let (status, body) = if code.is_some() {
             (200, "<html><body>Connexion réussie — tu peux fermer cet onglet.</body></html>")
         } else {
@@ -95,14 +112,29 @@ fn wait_for_callback(server: tiny_http::Server) -> AppResult<String> {
         if let Some(code) = code {
             return Ok(code);
         }
-        // Requête sans `code` (favicon, préchargement navigateur…) : on continue d'attendre.
+
+        // Une requête sur /callback sans `code` est une vraie réponse du
+        // fournisseur (pas du bruit, déjà filtré ci-dessus) — le plus
+        // souvent un refus explicite de l'utilisateur. On retourne tout de
+        // suite une erreur précise plutôt que de reboucler jusqu'au timeout
+        // de 5 minutes pour ce qui n'était pas une absence de réponse.
+        let reason =
+            match (extract_query_param(&url, "error"), extract_query_param(&url, "error_description")) {
+                (Some(e), Some(d)) => format!("autorisation refusée par le fournisseur : {e} — {d}"),
+                (Some(e), None) => format!("autorisation refusée par le fournisseur : {e}"),
+                (None, _) => "autorisation refusée ou réponse incomplète du fournisseur".to_string(),
+            };
+        return Err(AppError::ProviderResponse(reason));
     }
 }
 
-fn extract_query_param(path_and_query: &str, key: &str) -> Option<String> {
+fn parse_request_url(path_and_query: &str) -> Option<url::Url> {
     let base = url::Url::parse("http://127.0.0.1").ok()?;
-    let full = base.join(path_and_query).ok()?;
-    full.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.to_string())
+    base.join(path_and_query).ok()
+}
+
+fn extract_query_param(url: &url::Url, key: &str) -> Option<String> {
+    url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.to_string())
 }
 
 async fn exchange_code(
@@ -119,12 +151,13 @@ async fn exchange_code(
     let resp = client.post(config.token_url).json(&body).send().await?;
 
     let status = resp.status();
-    let payload: serde_json::Value = resp.json().await?;
+    let (payload, raw_text) = crate::llm::read_json_body(resp).await?;
     if !status.is_success() {
         let msg = payload["error"]
             .as_str()
             .or_else(|| payload["message"].as_str())
-            .unwrap_or("échec de l'échange OAuth");
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| crate::llm::truncate_body_for_error(&raw_text));
         return Err(AppError::ProviderResponse(format!("{status} : {msg}")));
     }
 

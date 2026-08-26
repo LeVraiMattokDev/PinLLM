@@ -133,6 +133,11 @@ pub struct ModelStat {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// `None` = modèle absent de la table de prix, jamais un coût inventé
+    /// (voir README) — `skip_serializing_if` pour que le frontend reçoive
+    /// une clé réellement absente plutôt qu'un `null` explicite, cohérent
+    /// avec le type TypeScript `costUsd?: number` (pas `| null`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
 }
 
@@ -153,7 +158,9 @@ pub struct UsageStats {
     pub month: TokenPair,
     pub month_cost_usd: f64,
     /// Estimation linéaire : coût du mois / jours écoulés * jours du mois.
-    /// `None` tant qu'il n'y a pas encore de données ce mois-ci.
+    /// `None` tant qu'il n'y a pas encore de données ce mois-ci —
+    /// `skip_serializing_if` pour matcher le type TS `?: number` (pas `| null`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub projected_month_cost_usd: Option<f64>,
     pub total_requests_month: u64,
     pub by_model: Vec<ModelStat>,

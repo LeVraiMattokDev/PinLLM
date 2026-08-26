@@ -19,11 +19,20 @@ pub enum HistoryAction {
     /// Écriture (création ou modification) d'un fichier. `previous_content`
     /// vaut `None` si le fichier n'existait pas (undo = suppression).
     #[serde(rename_all = "camelCase")]
-    WriteFile { path: String, previous_content: Option<String>, new_content: String },
+    WriteFile {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous_content: Option<String>,
+        new_content: String,
+    },
     /// Exécution d'une commande shell — jamais annulable, conservée pour le
     /// journal uniquement.
     #[serde(rename_all = "camelCase")]
-    ExecuteCommand { command: String, exit_code: Option<i32> },
+    ExecuteCommand {
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -13,6 +13,35 @@ use providers::{find, ProviderKind};
 
 pub use types::{ChatMessage, ChatResponse, ModelInfo, ToolSpec};
 
+/// Lit le corps de la réponse en texte d'abord, puis tente de le parser en
+/// JSON — plutôt que `resp.json()` directement, qui ferait échouer tout
+/// l'appel avec une `reqwest::Error` de décodage, elle-même convertie en
+/// `AppError::Network` et donc étiquetée "erreur réseau", si le corps n'est
+/// pas du JSON valide (page d'erreur HTML d'un proxy, corps vide sur
+/// certains chemins d'erreur…) — même quand la requête HTTP a réussi et
+/// que le vrai problème est ailleurs. `Value::Null` en cas d'échec de
+/// parsing : les appelants retombent alors sur leur gestion existante de
+/// "champ manquant" plutôt que sur un nouveau cas à traiter. Le texte brut
+/// est renvoyé en plus, pour un message d'erreur utile quand le JSON
+/// attendu (`error.message`) est absent.
+pub(crate) async fn read_json_body(resp: reqwest::Response) -> AppResult<(serde_json::Value, String)> {
+    let text = resp.text().await?;
+    let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    Ok((value, text))
+}
+
+/// Tronque un corps de réponse brut pour un message d'erreur — jamais une
+/// page HTML entière affichée à l'utilisateur.
+pub(crate) fn truncate_body_for_error(text: &str) -> String {
+    const MAX_CHARS: usize = 300;
+    let trimmed = text.trim();
+    if trimmed.chars().count() > MAX_CHARS {
+        format!("{}…", trimmed.chars().take(MAX_CHARS).collect::<String>())
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// Point d'entrée unique pour appeler un provider LLM. `base_url` est déjà
 /// résolu par l'appelant (défaut du registre ou surcharge utilisateur, voir
 /// `provider_overrides`) — ce module ne connaît que "comment parler à un
@@ -47,6 +76,19 @@ pub async fn dispatch(
             session_id,
         )
         .await;
+    }
+
+    // Le fournisseur "Personnalisé" a une URL de base vide par défaut
+    // (jamais renseignée tant que l'utilisateur ne l'a pas configurée) — la
+    // laisser passer produirait une URL relative ("/chat/completions") que
+    // reqwest rejette avec une erreur de bas niveau opaque ("relative URL
+    // without a base"), affichée telle quelle et mal étiquetée "erreur
+    // réseau". On la rejette ici avec un message actionnable à la place.
+    if base_url.trim().is_empty() {
+        return Err(AppError::Validation(format!(
+            "aucune URL configurée pour le fournisseur '{}' — renseigne-la dans Paramètres > Fournisseurs",
+            def.name
+        )));
     }
 
     let api_key = get_api_key_optional(provider)?;
@@ -90,6 +132,13 @@ pub async fn list_models(
         // Aucune API de listage côté CLI (vérifié avant implémentation) —
         // liste d'alias figée, voir `claude_cli::models`.
         return Ok(claude_cli::models());
+    }
+
+    if base_url.trim().is_empty() {
+        return Err(AppError::Validation(format!(
+            "aucune URL configurée pour le fournisseur '{}' — renseigne-la dans Paramètres > Fournisseurs",
+            def.name
+        )));
     }
 
     let api_key = get_api_key_optional(provider)?;

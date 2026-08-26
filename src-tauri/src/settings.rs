@@ -76,20 +76,36 @@ fn settings_path(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir.join("settings.json"))
 }
 
+/// Un `settings.json` corrompu (écriture interrompue, édition manuelle
+/// invalide) ne doit jamais empêcher l'appli de démarrer : `get_settings`
+/// est appelé sans filet au montage du frontend (voir App.tsx), donc une
+/// erreur ici bloquerait l'appli sur un écran vide. On retombe sur les
+/// valeurs par défaut plutôt que de propager l'erreur de parsing — le
+/// fichier corrompu est renommé en `.bak` (best-effort) pour ne pas perdre
+/// la trace de ce qui s'est passé.
 pub fn load(app: &AppHandle) -> AppResult<AppSettings> {
     let path = settings_path(app)?;
     if !path.exists() {
         return Ok(AppSettings::default());
     }
-    let raw = std::fs::read_to_string(path)?;
+    let raw = std::fs::read_to_string(&path)?;
     if raw.trim().is_empty() {
         return Ok(AppSettings::default());
     }
-    Ok(serde_json::from_str(&raw)?)
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|_| {
+        let _ = std::fs::rename(&path, path.with_extension("json.bak"));
+        AppSettings::default()
+    }))
 }
 
+/// Écriture atomique (fichier temporaire puis renommage) : une interruption
+/// en cours d'écriture (crash, coupure de courant, fermeture forcée — le
+/// profil release tourne avec `panic = "abort"`) ne doit jamais laisser un
+/// `settings.json` tronqué sur le disque.
 pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     let path = settings_path(app)?;
-    std::fs::write(path, serde_json::to_string_pretty(settings)?)?;
+    let tmp_path = path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, serde_json::to_string_pretty(settings)?)?;
+    std::fs::rename(&tmp_path, &path)?;
     Ok(())
 }

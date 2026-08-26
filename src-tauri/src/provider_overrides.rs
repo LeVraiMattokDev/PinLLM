@@ -27,21 +27,33 @@ fn overrides_path(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir.join("provider_overrides.json"))
 }
 
+/// `chat_completion` appelle `load()` sans filet à chaque message, pour
+/// n'importe quel fournisseur (voir commands/chat.rs) : un fichier corrompu
+/// ne doit donc jamais faire échouer le chat entier — on retombe sur "aucune
+/// surcharge" plutôt que de propager l'erreur de parsing, même logique et
+/// mêmes raisons que `settings::load`. Fichier corrompu renommé en `.bak`
+/// (best-effort) pour ne pas perdre la trace de ce qui s'est passé.
 pub fn load(app: &AppHandle) -> AppResult<HashMap<String, ProviderOverride>> {
     let path = overrides_path(app)?;
     if !path.exists() {
         return Ok(HashMap::new());
     }
-    let raw = std::fs::read_to_string(path)?;
+    let raw = std::fs::read_to_string(&path)?;
     if raw.trim().is_empty() {
         return Ok(HashMap::new());
     }
-    Ok(serde_json::from_str(&raw)?)
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|_| {
+        let _ = std::fs::rename(&path, path.with_extension("json.bak"));
+        HashMap::new()
+    }))
 }
 
+/// Écriture atomique — même raison que `settings::save`.
 pub fn save(app: &AppHandle, overrides: &HashMap<String, ProviderOverride>) -> AppResult<()> {
     let path = overrides_path(app)?;
-    std::fs::write(path, serde_json::to_string_pretty(overrides)?)?;
+    let tmp_path = path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, serde_json::to_string_pretty(overrides)?)?;
+    std::fs::rename(&tmp_path, &path)?;
     Ok(())
 }
 

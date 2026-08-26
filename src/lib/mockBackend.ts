@@ -125,7 +125,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
   },
   {
     id: "claude-code",
-    name: "Claude Code (claude -p)",
+    name: "Claude Code (CLI)",
     kind: "claudeCli",
     baseUrl: "claude",
     baseUrlConfigurable: true,

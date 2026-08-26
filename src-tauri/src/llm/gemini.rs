@@ -18,7 +18,7 @@ use serde_json::json;
 use crate::error::{AppError, AppResult};
 
 use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
-use super::ModelInfo;
+use super::{read_json_body, truncate_body_for_error, ModelInfo};
 
 fn build_contents_and_system(
     messages: &[ChatMessage],
@@ -118,10 +118,13 @@ pub async fn chat_completion(
     let resp = client.post(url).header("x-goog-api-key", api_key).json(&body).send().await?;
 
     let status = resp.status();
-    let payload: serde_json::Value = resp.json().await?;
+    let (payload, raw_text) = read_json_body(resp).await?;
 
     if !status.is_success() {
-        let msg = payload["error"]["message"].as_str().unwrap_or("erreur inconnue de l'API Gemini");
+        let msg = payload["error"]["message"]
+            .as_str()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| truncate_body_for_error(&raw_text));
         return Err(AppError::ProviderResponse(format!("Gemini ({}): {}", status, msg)));
     }
 
@@ -182,9 +185,12 @@ pub async fn list_models(
     let resp = client.get(url).header("x-goog-api-key", api_key).send().await?;
 
     let status = resp.status();
-    let payload: serde_json::Value = resp.json().await?;
+    let (payload, raw_text) = read_json_body(resp).await?;
     if !status.is_success() {
-        let msg = payload["error"]["message"].as_str().unwrap_or("erreur inconnue de l'API Gemini");
+        let msg = payload["error"]["message"]
+            .as_str()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| truncate_body_for_error(&raw_text));
         return Err(AppError::ProviderResponse(format!("Gemini ({}): {}", status, msg)));
     }
 

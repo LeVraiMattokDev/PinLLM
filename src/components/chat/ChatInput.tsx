@@ -31,7 +31,7 @@ export default function ChatInput() {
           needsWorkspace
             ? "Choisis d'abord un dossier de travail (mode Work)…"
             : !providerReady
-              ? "Configure une clé API dans les paramètres pour commencer…"
+              ? "Ajoute ta clé API du fournisseur choisi dans Paramètres > Fournisseurs pour commencer…"
               : mode === "chat"
                 ? "Pose une question…"
                 : "Demande quelque chose à l'agent…"

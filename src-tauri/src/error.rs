@@ -14,6 +14,13 @@ pub enum AppError {
     #[error("chemin invalide : {0}")]
     InvalidPath(String),
 
+    /// Erreur de validation d'entrée utilisateur générique — distincte
+    /// d'`InvalidPath`, qui ne devrait servir qu'à de vraies erreurs de
+    /// chemin de fichier (le `kind` sérialisé existe justement pour que le
+    /// frontend puisse brancher dessus sans parser le message).
+    #[error("{0}")]
+    Validation(String),
+
     #[error("erreur d'entrée/sortie : {0}")]
     Io(#[from] std::io::Error),
 
@@ -26,10 +33,14 @@ pub enum AppError {
     #[error("fournisseur LLM inconnu : {0}")]
     UnknownProvider(String),
 
-    #[error("erreur réseau vers le fournisseur LLM : {0}")]
+    /// Pas seulement les fournisseurs LLM : LicenseGate et le flux OAuth
+    /// passent aussi par ce variant (via `?`/`#[from]`) — message
+    /// volontairement générique plutôt que de mentionner "fournisseur LLM"
+    /// pour une erreur de licence ou d'OAuth.
+    #[error("erreur réseau : {0}")]
     Network(#[from] reqwest::Error),
 
-    #[error("réponse du fournisseur LLM invalide : {0}")]
+    #[error("réponse invalide : {0}")]
     ProviderResponse(String),
 
     #[error("erreur de sérialisation : {0}")]
@@ -58,6 +69,7 @@ impl Serialize for AppError {
             AppError::NoWorkspace => "NoWorkspace",
             AppError::PathEscapesWorkspace(_) => "PathEscapesWorkspace",
             AppError::InvalidPath(_) => "InvalidPath",
+            AppError::Validation(_) => "Validation",
             AppError::Io(_) => "Io",
             AppError::MissingApiKey(_) => "MissingApiKey",
             AppError::Keyring(_) => "Keyring",

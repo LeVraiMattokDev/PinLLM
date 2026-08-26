@@ -174,8 +174,9 @@ export default function StatsPanel() {
               )}
 
               <div className="field-hint" style={{ marginTop: 16 }}>
-                Coûts estimés à partir d'une table de prix approximative (voir README) — à titre indicatif,
-                pas une facture.
+                Coûts estimés à partir d'une table de prix approximative, vérifiée manuellement mais pas mise
+                à jour en continu (les fournisseurs changent leurs tarifs sans préavis) — à titre indicatif,
+                jamais une facture exacte.
               </div>
             </>
           )}

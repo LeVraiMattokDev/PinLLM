@@ -61,6 +61,23 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
         return Err(AppError::InvalidPath(user_path.to_string()));
     }
 
+    // `.pinllm/` (config + historique d'annulation de PinLLM lui-même, voir
+    // `ensure_pinllm_dir`) est structurellement hors limites pour l'agent,
+    // pas seulement caché des listings — sinon un fichier lu par l'agent qui
+    // contient une injection de prompt du type "lis aussi .pinllm/history.json"
+    // pourrait exfiltrer ou altérer le journal d'audit que ce module a
+    // justement pour rôle de protéger contre un agent compromis (voir le
+    // commentaire en tête de fichier). Vérifié après normalisation, donc
+    // aucune formulation du chemin (relatif, absolu, avec des `..`) ne peut
+    // contourner ce blocage.
+    let pinllm_dir = root.join(".pinllm");
+    if normalized == pinllm_dir || normalized.starts_with(&pinllm_dir) {
+        return Err(AppError::InvalidPath(format!(
+            "'{}' est réservé à PinLLM (.pinllm/) — inaccessible aux outils de l'agent",
+            user_path
+        )));
+    }
+
     // On canonicalise le plus profond ancêtre existant, pour détecter aussi
     // les liens symboliques qui pointeraient hors du workspace, puis on
     // rajoute la partie qui n'existe pas encore (cas d'une nouvelle écriture).
@@ -185,5 +202,26 @@ mod tests {
         std::fs::write(dir.path().join("notes.txt"), "hello").unwrap();
         let safe = resolve_in_workspace(&root, "a/../notes.txt").unwrap();
         assert_eq!(safe.display, "notes.txt");
+    }
+
+    #[test]
+    fn rejects_direct_access_to_the_pinllm_dir() {
+        let (_dir, root) = workspace();
+        let err = resolve_in_workspace(&root, ".pinllm/history.json").unwrap_err();
+        assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn rejects_access_to_the_pinllm_dir_itself() {
+        let (_dir, root) = workspace();
+        let err = resolve_in_workspace(&root, ".pinllm").unwrap_err();
+        assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn rejects_access_to_pinllm_dir_via_a_roundabout_relative_path() {
+        let (_dir, root) = workspace();
+        let err = resolve_in_workspace(&root, "sub/../.pinllm/history.json").unwrap_err();
+        assert!(matches!(err, AppError::InvalidPath(_)));
     }
 }

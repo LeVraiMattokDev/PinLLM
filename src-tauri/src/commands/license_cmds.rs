@@ -54,9 +54,16 @@ fn load_stored(app: &AppHandle) -> AppResult<Option<StoredLicense>> {
     Ok(Some(serde_json::from_str(&raw)?))
 }
 
+/// Écriture atomique (fichier temporaire puis renommage) — même raison que
+/// `settings::save`/`provider_overrides::save` : une écriture interrompue ne
+/// doit jamais laisser un `license.json` tronqué. Un fichier corrompu quand
+/// même produit (autre cause) est déjà toléré côté lecture : `get_license_status`
+/// traite toute erreur de `load_stored` comme "aucune licence" plutôt que de planter.
 fn save_stored(app: &AppHandle, stored: &StoredLicense) -> AppResult<()> {
     let path = license_store_path(app)?;
-    std::fs::write(path, serde_json::to_string_pretty(stored)?)?;
+    let tmp_path = path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, serde_json::to_string_pretty(stored)?)?;
+    std::fs::rename(&tmp_path, &path)?;
     Ok(())
 }
 
@@ -65,7 +72,9 @@ fn save_stored(app: &AppHandle, stored: &StoredLicense) -> AppResult<()> {
 pub struct LicenseStatus {
     /// "none" | "valid" | "invalid"
     pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_verified_at: Option<i64>,
     /// `true` si la licence n'est considérée valide que grâce au cache — le
     /// serveur n'a pas pu être recontacté lors de la dernière tentative.
@@ -113,7 +122,15 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
         return Ok(none_status());
     };
 
-    if now() - stored.last_verified_at < RECHECK_INTERVAL_SECS {
+    // `license.json` n'est pas signé (voir son commentaire de module) : rien
+    // n'empêche un `last_verified_at` fabriqué/dans le futur (édition
+    // manuelle, horloge système avancée puis reculée). `elapsed` négatif
+    // serait toujours `< RECHECK_INTERVAL_SECS`, ce qui désactiverait
+    // silencieusement toute revérification en ligne pour toujours — on
+    // force donc une revérification si le timestamp stocké n'est pas
+    // strictement dans le passé, pas seulement s'il est "trop vieux".
+    let elapsed = now() - stored.last_verified_at;
+    if (0..RECHECK_INTERVAL_SECS).contains(&elapsed) {
         *state.license.lock().unwrap() = true;
         return Ok(valid_status(stored.last_verified_at, false));
     }
