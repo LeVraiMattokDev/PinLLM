@@ -1,0 +1,95 @@
+//! Préférences utilisateur persistées, hors workspace — même schéma de
+//! stockage que `provider_overrides.rs` : un JSON en clair dans le dossier
+//! de données de l'appli (rien ici n'est un secret). Un seul objet,
+//! remplacé intégralement à chaque sauvegarde (voir `commands::settings_cmds`),
+//! pas de fusion partielle côté backend.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+use crate::error::{AppError, AppResult};
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_tool_iterations() -> u32 {
+    25
+}
+
+/// Chaque champ a un `#[serde(default = "...")]` pour qu'un `settings.json`
+/// ancien ou partiel (après ajout d'un futur champ) se désérialise toujours
+/// sans erreur. Ne PAS dériver `Default` : `bool::default()` vaut `false`,
+/// ce qui inverserait silencieusement le comportement historique de
+/// `reopen_last_workspace` (l'appli a toujours rouvert le dernier workspace
+/// avant l'existence de ce fichier — ce doit rester le défaut). L'impl
+/// manuelle ci-dessous réutilise les mêmes fonctions que les attributs
+/// `serde(default = ...)`, pour n'avoir qu'une seule source de vérité sur
+/// les deux valeurs par défaut non triviales.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    #[serde(default = "default_true")]
+    pub reopen_last_workspace: bool,
+    /// "chat" | "work" ; `None` = comportement historique (toujours "work").
+    #[serde(default)]
+    pub default_mode: Option<String>,
+    #[serde(default)]
+    pub last_provider: Option<String>,
+    #[serde(default)]
+    pub last_model: Option<String>,
+    #[serde(default = "default_max_tool_iterations")]
+    pub max_tool_iterations: u32,
+    #[serde(default)]
+    pub temperature: Option<f32>,
+    /// Étend (jamais ne réduit) la confirmation obligatoire : demande
+    /// aussi confirmation avant `read_file`/`list_dir`. Les trois actions
+    /// destructives (`create_file`/`edit_file`/`execute_command`)
+    /// réclament une confirmation dans tous les cas, ce champ ne peut pas
+    /// la désactiver — voir `CONFIRMATION_REQUIRED` côté frontend.
+    #[serde(default)]
+    pub confirm_reads: bool,
+    #[serde(default)]
+    pub monthly_budget_usd: Option<f64>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            reopen_last_workspace: default_true(),
+            default_mode: None,
+            last_provider: None,
+            last_model: None,
+            max_tool_iterations: default_max_tool_iterations(),
+            temperature: None,
+            confirm_reads: false,
+            monthly_budget_usd: None,
+        }
+    }
+}
+
+fn settings_path(app: &AppHandle) -> AppResult<PathBuf> {
+    let dir = app.path().app_data_dir().map_err(|e| AppError::InvalidPath(e.to_string()))?;
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir.join("settings.json"))
+}
+
+pub fn load(app: &AppHandle) -> AppResult<AppSettings> {
+    let path = settings_path(app)?;
+    if !path.exists() {
+        return Ok(AppSettings::default());
+    }
+    let raw = std::fs::read_to_string(path)?;
+    if raw.trim().is_empty() {
+        return Ok(AppSettings::default());
+    }
+    Ok(serde_json::from_str(&raw)?)
+}
+
+pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
+    let path = settings_path(app)?;
+    std::fs::write(path, serde_json::to_string_pretty(settings)?)?;
+    Ok(())
+}

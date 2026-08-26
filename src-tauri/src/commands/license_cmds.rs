@@ -1,0 +1,177 @@
+//! Commandes Tauri pour l'activation/désactivation de licence via
+//! LicenseGate (licensegate.io) — voir `license.rs` pour l'appel API et la
+//! vérification de signature. Ce fichier gère la persistance locale (clé +
+//! horodatage de dernière vérification réussie, dans
+//! `<app_data_dir>/license.json` — pas un secret, pas de trousseau OS,
+//! même logique que `provider_overrides.rs`) et la politique de
+//! revérification périodique choisie pour l'appli : une vérification en
+//! ligne réussie est mise en cache pendant `RECHECK_INTERVAL_SECS` avant
+//! de recontacter le serveur ; si la revérification échoue pour une raison
+//! réseau (pas de connexion), la dernière validation en cache continue
+//! d'être honorée indéfiniment (hors-ligne toléré) — seul un verdict
+//! explicite du serveur (clé introuvable/inactive/expirée/etc.) invalide
+//! immédiatement la licence.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+
+use crate::error::{AppError, AppResult};
+use crate::license::{self, LicenseCheckResult};
+use crate::state::AppState;
+
+/// Revérifie en ligne au plus une fois par semaine ; entre-temps, la
+/// dernière validation réussie est honorée sans appel réseau.
+const RECHECK_INTERVAL_SECS: i64 = 7 * 24 * 3600;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredLicense {
+    license_key: String,
+    /// Unix seconds, dernière fois où le serveur a confirmé "valide".
+    last_verified_at: i64,
+}
+
+fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+fn license_store_path(app: &AppHandle) -> AppResult<PathBuf> {
+    let dir = app.path().app_data_dir().map_err(|e| AppError::InvalidPath(e.to_string()))?;
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir.join("license.json"))
+}
+
+fn load_stored(app: &AppHandle) -> AppResult<Option<StoredLicense>> {
+    let path = license_store_path(app)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(path)?;
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::from_str(&raw)?))
+}
+
+fn save_stored(app: &AppHandle, stored: &StoredLicense) -> AppResult<()> {
+    let path = license_store_path(app)?;
+    std::fs::write(path, serde_json::to_string_pretty(stored)?)?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseStatus {
+    /// "none" | "valid" | "invalid"
+    pub state: String,
+    pub reason: Option<String>,
+    pub last_verified_at: Option<i64>,
+    /// `true` si la licence n'est considérée valide que grâce au cache — le
+    /// serveur n'a pas pu être recontacté lors de la dernière tentative.
+    pub offline_grace: bool,
+}
+
+fn valid_status(last_verified_at: i64, offline_grace: bool) -> LicenseStatus {
+    LicenseStatus {
+        state: "valid".to_string(),
+        reason: None,
+        last_verified_at: Some(last_verified_at),
+        offline_grace,
+    }
+}
+
+fn invalid_status(reason: Option<&str>, last_verified_at: Option<i64>) -> LicenseStatus {
+    LicenseStatus {
+        state: "invalid".to_string(),
+        reason: reason.map(|s| s.to_string()),
+        last_verified_at,
+        offline_grace: false,
+    }
+}
+
+fn none_status() -> LicenseStatus {
+    LicenseStatus { state: "none".to_string(), reason: None, last_verified_at: None, offline_grace: false }
+}
+
+/// Recharge l'état stocké, revérifie en ligne si la période de grâce est
+/// écoulée, et met à jour `AppState.license` (le booléen synchrone
+/// consulté par `require_license`) et le fichier local en conséquence.
+/// Ne renvoie jamais `Err` en pratique : un problème de lecture locale est
+/// traité comme "aucune licence" plutôt que de faire planter le montage du
+/// frontend. Le retour est quand même enveloppé dans `AppResult` — pas par
+/// choix, mais parce que Tauri v2 l'exige pour toute commande async qui
+/// prend un `State<'_, T>` en paramètre (type par référence, non
+/// convertible en type possédé — voir la doc "Calling Rust" de Tauri,
+/// section limitations des commandes async).
+#[tauri::command]
+pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> AppResult<LicenseStatus> {
+    let stored = load_stored(&app).ok().flatten();
+
+    let Some(stored) = stored else {
+        *state.license.lock().unwrap() = false;
+        return Ok(none_status());
+    };
+
+    if now() - stored.last_verified_at < RECHECK_INTERVAL_SECS {
+        *state.license.lock().unwrap() = true;
+        return Ok(valid_status(stored.last_verified_at, false));
+    }
+
+    let status = match license::verify_online(&state.http_client, &stored.license_key).await {
+        Ok(LicenseCheckResult::Valid) => {
+            let refreshed = StoredLicense { license_key: stored.license_key, last_verified_at: now() };
+            let _ = save_stored(&app, &refreshed);
+            *state.license.lock().unwrap() = true;
+            valid_status(refreshed.last_verified_at, false)
+        }
+        Ok(result) => {
+            *state.license.lock().unwrap() = false;
+            invalid_status(result.reason(), Some(stored.last_verified_at))
+        }
+        Err(_) => {
+            // Serveur injoignable : on tolère le hors-ligne et on fait
+            // confiance à la dernière validation réussie, sans limite de
+            // temps — seul un verdict explicite du serveur invalide la
+            // licence (voir le commentaire en tête de fichier).
+            *state.license.lock().unwrap() = true;
+            valid_status(stored.last_verified_at, true)
+        }
+    };
+    Ok(status)
+}
+
+/// Vérifie la clé fournie en ligne (obligatoire — pas de période de grâce
+/// possible pour une première activation, il n'y a rien en cache) et, si
+/// valide, la persiste. Toute autre issue (clé refusée par LicenseGate, ou
+/// serveur injoignable) est une vraie erreur propagée au frontend.
+#[tauri::command]
+pub async fn activate_license(app: AppHandle, state: State<'_, AppState>, key: String) -> AppResult<LicenseStatus> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Err(AppError::LicenseInvalid("clé vide".to_string()));
+    }
+
+    match license::verify_online(&state.http_client, &key).await? {
+        LicenseCheckResult::Valid => {
+            let stored = StoredLicense { license_key: key, last_verified_at: now() };
+            save_stored(&app, &stored)?;
+            *state.license.lock().unwrap() = true;
+            Ok(valid_status(stored.last_verified_at, false))
+        }
+        result => {
+            *state.license.lock().unwrap() = false;
+            Err(AppError::LicenseInvalid(result.reason().unwrap_or("licence invalide").to_string()))
+        }
+    }
+}
+
+#[tauri::command]
+pub fn deactivate_license(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let path = license_store_path(&app)?;
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
+    *state.license.lock().unwrap() = false;
+    Ok(())
+}

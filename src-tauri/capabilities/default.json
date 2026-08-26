@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions par défaut de la fenêtre principale de PinLLM. Volontairement minimal : aucun plugin fs/shell/http générique n'est autorisé ici — tout accès disque ou processus passe par les commandes Rust custom de src-tauri/src/commands, qui appliquent le sandboxing du workspace (voir src-tauri/src/workspace.rs). Le plugin dialog n'est autorisé qu'à ouvrir un sélecteur de dossier, jamais à lire/écrire des fichiers.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

@@ -1,0 +1,91 @@
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::State;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+use crate::error::{AppError, AppResult};
+use crate::history::{self, HistoryAction};
+use crate::state::AppState;
+
+use super::require_workspace;
+
+const MAX_OUTPUT_BYTES: usize = 200 * 1024;
+const TIMEOUT_SECS: u64 = 120;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandResult {
+    pub command: String,
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: Option<i32>,
+    pub truncated: bool,
+    pub history_id: String,
+}
+
+fn truncate(s: String) -> (String, bool) {
+    if s.len() > MAX_OUTPUT_BYTES {
+        let mut cut = s.into_bytes();
+        cut.truncate(MAX_OUTPUT_BYTES);
+        (format!("{}\n… [sortie tronquée]", String::from_utf8_lossy(&cut)), true)
+    } else {
+        (s, false)
+    }
+}
+
+/// Exécute une commande shell dans le dossier de travail.
+///
+/// IMPORTANT : contrairement aux outils fichiers (`fs_tools`), cette
+/// commande n'a PAS de sandboxing structurel — un shell peut en théorie agir
+/// n'importe où sur la machine, `cwd` fixé au workspace ne l'en empêche pas
+/// (ex: `rm -rf ../../autre-dossier` reste possible). La seule barrière est
+/// la confirmation explicite de l'utilisateur côté frontend, qui doit
+/// afficher le texte exact de la commande avant tout appel de cette
+/// fonction. C'est documenté clairement dans le README et dans l'UI.
+#[tauri::command]
+pub async fn execute_command(state: State<'_, AppState>, command: String) -> AppResult<CommandResult> {
+    let root = require_workspace(&state)?;
+
+    let mut cmd = if cfg!(target_os = "windows") {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(&command);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(&command);
+        c
+    };
+    cmd.current_dir(&root);
+    cmd.kill_on_drop(true);
+
+    let output = match timeout(Duration::from_secs(TIMEOUT_SECS), cmd.output()).await {
+        Ok(res) => res?,
+        Err(_) => {
+            return Err(AppError::ProviderResponse(format!(
+                "commande interrompue après {}s sans réponse",
+                TIMEOUT_SECS
+            )))
+        }
+    };
+
+    let (stdout, stdout_truncated) = truncate(String::from_utf8_lossy(&output.stdout).to_string());
+    let (stderr, stderr_truncated) = truncate(String::from_utf8_lossy(&output.stderr).to_string());
+    let exit_code = output.status.code();
+
+    let entry = history::append(
+        &root,
+        HistoryAction::ExecuteCommand { command: command.clone(), exit_code },
+        state.next_id(),
+    )?;
+
+    Ok(CommandResult {
+        command,
+        stdout,
+        stderr,
+        exit_code,
+        truncated: stdout_truncated || stderr_truncated,
+        history_id: entry.id,
+    })
+}
