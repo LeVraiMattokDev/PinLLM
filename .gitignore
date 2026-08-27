@@ -1,38 +1,48 @@
-# dependencies
-node_modules
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# build output
+node_modules
 dist
 dist-ssr
-src-tauri/target
-src-tauri/gen
+*.local
 *.tsbuildinfo
-vite.config.js
-vite.config.d.ts
 
 # env / secrets (API keys live in the OS keychain, not in files, but keep this as a safety net)
 .env
 .env.*
 *.pem
 
-# editor
+# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
-# logs
-*.log
-npm-debug.log*
+# Tauri
+src-tauri/target/
+src-tauri/gen/schemas
+
+# Compiled leftovers of vite.config.ts (source of truth; these are stale build output)
+/vite.config.js
+/vite.config.d.ts
 
 # per-workspace agent config created at runtime (see README) — never commit a user's own workspace state
 .pinllm/history.json
 .pinllm/config.json
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Claude Code session/tooling state — not project source
+# Claude Code local tooling/session state — not app source
 .claude/
 apple-design-skill/
 apple-design-skill.7z
