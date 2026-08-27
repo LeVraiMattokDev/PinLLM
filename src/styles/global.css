@@ -1186,3 +1186,46 @@ code {
   outline: none;
   border-color: var(--accent);
 }
+
+/* --- Onboarding tour (premier lancement, Paramètres > Général > Revoir la présentation) --- */
+
+.onboarding-tour {
+  max-width: 480px;
+}
+.onboarding-body {
+  text-align: left;
+  color: var(--text-secondary);
+  margin-bottom: 22px;
+}
+.onboarding-body p {
+  margin-bottom: 10px;
+}
+.onboarding-body p:last-child {
+  margin-bottom: 0;
+}
+.onboarding-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: 20px;
+}
+.onboarding-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.onboarding-dot.active {
+  background: var(--accent);
+  width: 16px;
+  border-radius: 3px;
+}
+.onboarding-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.onboarding-nav-right {
+  display: flex;
+  gap: 8px;
+}

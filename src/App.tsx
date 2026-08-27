@@ -11,6 +11,7 @@ import SettingsPanel from "@/components/settings/SettingsPanel";
 import StatsPanel from "@/components/stats/StatsPanel";
 import HistoryPanel from "@/components/history/HistoryPanel";
 import LicenseGate from "@/components/license/LicenseGate";
+import OnboardingTour from "@/components/onboarding/OnboardingTour";
 
 export default function App() {
   const workspace = usePinLLMStore((s) => s.workspace);
@@ -22,6 +23,7 @@ export default function App() {
   const setProvider = usePinLLMStore((s) => s.setProvider);
   const setModel = usePinLLMStore((s) => s.setModel);
   const setMode = usePinLLMStore((s) => s.setMode);
+  const settings = usePinLLMStore((s) => s.settings);
   const setSettings = usePinLLMStore((s) => s.setSettings);
   const setSoul = usePinLLMStore((s) => s.setSoul);
   const mode = usePinLLMStore((s) => s.mode);
@@ -99,7 +101,9 @@ export default function App() {
   return (
     <div className="app-shell">
       <TitleBar />
-      {workspaceLoading ? null : needsWorkspace ? (
+      {workspaceLoading ? null : !settings.onboardingSeen ? (
+        <OnboardingTour />
+      ) : needsWorkspace ? (
         <WorkspacePicker />
       ) : (
         <div className={`main-layout ${mode === "chat" ? "chat-only" : ""}`}>

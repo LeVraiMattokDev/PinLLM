@@ -59,6 +59,17 @@ export default function SettingsPanel() {
     setDraft((d) => ({ ...d, ...patch }));
   }, []);
 
+  // Bypass volontaire du brouillon/bouton Enregistrer : "Revoir la
+  // présentation" doit reprendre effet immédiatement (fermer ce panneau
+  // pour laisser place à OnboardingTour), pas rester en attente d'un clic
+  // sur Enregistrer comme le reste de cet onglet.
+  function replayOnboarding() {
+    const next = { ...storedSettings, onboardingSeen: false };
+    setStoredSettings(next);
+    void api.saveSettings(next).catch(() => {});
+    setOpen(false);
+  }
+
   if (!open) return null;
 
   // lastProvider/lastModel ne sont édités par aucun onglet — TitleBar.tsx
@@ -107,7 +118,9 @@ export default function SettingsPanel() {
             ))}
           </div>
           <div className="settings-content">
-            {tab === "general" && <GeneralTab settings={draft} onChange={patchDraft} />}
+            {tab === "general" && (
+              <GeneralTab settings={draft} onChange={patchDraft} onReplayOnboarding={replayOnboarding} />
+            )}
             {/* Reste monté (juste masqué) plutôt que démonté comme les autres onglets :
                 ApiKeyField garde sa saisie en cours dans un état local non lifté — un
                 démontage la perdrait silencieusement en changeant d'onglet. */}

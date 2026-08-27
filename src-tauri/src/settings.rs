@@ -67,6 +67,14 @@ pub struct AppSettings {
     pub auto_approve_work: bool,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
+    /// Présentation/tutoriel de premier lancement (OnboardingTour.tsx) déjà
+    /// vue. `#[serde(default)]` vaut `false` pour un `settings.json`
+    /// antérieur à ce champ : un utilisateur déjà installé la reverrait donc
+    /// une fois après mise à jour — acceptable, contrairement à
+    /// `reopen_last_workspace`/`auto_approve_work` qui avaient un vrai
+    /// comportement historique à préserver.
+    #[serde(default)]
+    pub onboarding_seen: bool,
 }
 
 impl Default for AppSettings {
@@ -81,6 +89,7 @@ impl Default for AppSettings {
             confirm_reads: false,
             auto_approve_work: false,
             monthly_budget_usd: None,
+            onboarding_seen: false,
         }
     }
 }

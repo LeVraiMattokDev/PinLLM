@@ -4,9 +4,10 @@ import Switch from "./Switch";
 interface Props {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
+  onReplayOnboarding: () => void;
 }
 
-export default function GeneralTab({ settings, onChange }: Props) {
+export default function GeneralTab({ settings, onChange, onReplayOnboarding }: Props) {
   return (
     <div>
       <h4 className="settings-section-title">Général</h4>
@@ -41,6 +42,16 @@ export default function GeneralTab({ settings, onChange }: Props) {
           <option value="work">Work</option>
           <option value="chat">Chat</option>
         </select>
+      </div>
+
+      <div className="setting-row">
+        <div className="setting-row-text">
+          <div className="setting-row-label">Présentation de PinLLM</div>
+          <div className="setting-row-hint">Revoir le tutoriel affiché au tout premier lancement.</div>
+        </div>
+        <button className="btn btn-sm" onClick={onReplayOnboarding}>
+          Revoir la présentation
+        </button>
       </div>
     </div>
   );

@@ -19,6 +19,8 @@ export interface AppSettings {
    */
   autoApproveWork: boolean;
   monthlyBudgetUsd: number | null;
+  /** Présentation de premier lancement (OnboardingTour.tsx) déjà vue. */
+  onboardingSeen: boolean;
 }
 
 /**
@@ -37,4 +39,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   confirmReads: false,
   autoApproveWork: false,
   monthlyBudgetUsd: null,
+  onboardingSeen: false,
 };
