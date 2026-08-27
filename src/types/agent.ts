@@ -87,7 +87,12 @@ export interface ActionLogEntry {
   error?: string;
 }
 
-/** Actions dites "destructives" : nécessitent une confirmation explicite avant exécution. */
+/**
+ * Actions dites "destructives" : nécessitent une confirmation explicite avant
+ * exécution — sauf si `settings.autoApproveWork` ("Mode automatique",
+ * Paramètres > Agent) est activé, seul réglage qui peut lever cette
+ * confirmation. Voir `needsConfirmation` dans `agentLoop.ts`.
+ */
 export const CONFIRMATION_REQUIRED: ReadonlySet<ActionKind> = new Set([
   "create_file",
   "edit_file",

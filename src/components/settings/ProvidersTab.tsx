@@ -3,7 +3,6 @@ import { useCallback, useEffect } from "react";
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import ApiKeyField from "./ApiKeyField";
-import ClaudeCliField from "./ClaudeCliField";
 
 export default function ProvidersTab() {
   const providers = usePinLLMStore((s) => s.providers);
@@ -30,13 +29,9 @@ export default function ProvidersTab() {
         Clés API et URL de base — stockées et utilisées côté backend Rust.
       </p>
 
-      {providers.map((p) =>
-        p.kind === "claudeCli" ? (
-          <ClaudeCliField key={p.id} provider={p} />
-        ) : (
-          <ApiKeyField key={p.id} provider={p} configured={statusFor(p.id)} onSaved={refresh} />
-        )
-      )}
+      {providers.map((p) => (
+        <ApiKeyField key={p.id} provider={p} configured={statusFor(p.id)} onSaved={refresh} />
+      ))}
       <div className="security-note">
         <strong>Stockage.</strong> Les clés sont enregistrées dans le trousseau natif de l'OS (Windows
         Credential Manager / Keychain / Secret Service), jamais dans un fichier en clair. Elles ne quittent

@@ -77,8 +77,32 @@ export default function ApiKeyField({
         {provider.name}{" "}
         <span className={`key-status ${configured ? "configured" : "missing"}`}>
           {configured ? "● connecté" : provider.apiKeyRequired ? "○ non configuré" : "○ optionnel"}
-        </span>
+        </span>{" "}
+        {provider.freeTierNote && <span className="badge badge-success">quota gratuit</span>}
       </label>
+
+      {provider.freeTierNote && <p className="field-hint free-tier-note">{provider.freeTierNote}</p>}
+
+      <div className="field-row provider-links">
+        {provider.docsUrl && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => void api.openProviderLink(provider.id, "docs")}
+          >
+            Documentation ↗
+          </button>
+        )}
+        {provider.hasSignupUrl && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => void api.openProviderLink(provider.id, "signup")}
+          >
+            Obtenir une clé ↗
+          </button>
+        )}
+      </div>
 
       {provider.baseUrlConfigurable && (
         <div className="field-row">

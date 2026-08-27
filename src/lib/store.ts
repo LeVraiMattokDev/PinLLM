@@ -10,9 +10,10 @@ import type {
   PendingConfirmation,
   ProviderInfo,
   ProviderKeyStatus,
+  Soul,
   WorkspaceInfo,
 } from "@/types";
-import { DEFAULT_APP_SETTINGS } from "@/types";
+import { DEFAULT_APP_SETTINGS, EMPTY_SOUL } from "@/types";
 
 interface PinLLMState {
   workspace: WorkspaceInfo | null;
@@ -32,18 +33,21 @@ interface PinLLMState {
   messages: ChatMessage[];
   actionLog: ActionLogEntry[];
   agentRunning: boolean;
-  /** Continuité de session CLI pour "Claude Code (claude -p)" — voir agentLoop.ts. */
-  claudeSessionId: string | null;
+  /** `null` = conversation pas encore sauvegardée (aucun message envoyé depuis "Nouvelle conversation"). */
+  conversationId: string | null;
 
   pendingConfirmation: PendingConfirmation | null;
 
   settingsOpen: boolean;
   statsOpen: boolean;
+  historyOpen: boolean;
 
   license: LicenseStatus;
   licenseLoading: boolean;
 
   settings: AppSettings;
+  /** Personnalisation soul.md (voir Paramètres > Personnalité), chargée une fois au démarrage. */
+  soul: Soul;
 
   setWorkspace: (w: WorkspaceInfo | null) => void;
   setWorkspaceLoading: (loading: boolean) => void;
@@ -60,23 +64,27 @@ interface PinLLMState {
   setMode: (mode: AgentMode) => void;
 
   addMessage: (m: ChatMessage) => void;
+  /** Remplace l'historique complet (chargement d'une conversation sauvegardée) — jamais un ajout. */
+  setMessages: (messages: ChatMessage[]) => void;
   clearConversation: () => void;
-
-  setClaudeSessionId: (id: string | null) => void;
+  setConversationId: (id: string | null) => void;
 
   addActionLogEntry: (e: ActionLogEntry) => void;
   updateActionLogEntry: (id: string, patch: Partial<ActionLogEntry>) => void;
+  setActionLog: (entries: ActionLogEntry[]) => void;
 
   setAgentRunning: (running: boolean) => void;
   setPendingConfirmation: (pc: PendingConfirmation | null) => void;
 
   setSettingsOpen: (open: boolean) => void;
   setStatsOpen: (open: boolean) => void;
+  setHistoryOpen: (open: boolean) => void;
 
   setLicense: (l: LicenseStatus) => void;
   setLicenseLoading: (loading: boolean) => void;
 
   setSettings: (s: AppSettings) => void;
+  setSoul: (soul: Soul) => void;
 }
 
 export const usePinLLMStore = create<PinLLMState>((set) => ({
@@ -97,17 +105,19 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   messages: [],
   actionLog: [],
   agentRunning: false,
-  claudeSessionId: null,
+  conversationId: null,
 
   pendingConfirmation: null,
 
   settingsOpen: false,
   statsOpen: false,
+  historyOpen: false,
 
   license: { state: "none" },
   licenseLoading: true,
 
   settings: DEFAULT_APP_SETTINGS,
+  soul: EMPTY_SOUL,
 
   setWorkspace: (w) => set({ workspace: w }),
   setWorkspaceLoading: (loading) => set({ workspaceLoading: loading }),
@@ -117,11 +127,7 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
       providers: list,
       provider: state.provider || list[0]?.id || "",
     })),
-  // claudeSessionId est purgé ici : c'est un identifiant de session propre à
-  // la CLI Claude Code (--resume) — changer de fournisseur en cours de
-  // conversation ne doit jamais faire "reprendre" une session Claude Code
-  // devenue obsolète/hors contexte au prochain retour sur ce fournisseur.
-  setProvider: (id) => set({ provider: id, model: "", models: [], modelsError: null, claudeSessionId: null }),
+  setProvider: (id) => set({ provider: id, model: "", models: [], modelsError: null }),
   setApiKeyStatus: (s) => set({ apiKeyStatus: s }),
 
   setModels: (list) => set({ models: list }),
@@ -132,33 +138,38 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   setMode: (mode) => set({ mode }),
 
   addMessage: (m) => set((state) => ({ messages: [...state.messages, m] })),
-  clearConversation: () => set({ messages: [], actionLog: [], claudeSessionId: null }),
-
-  setClaudeSessionId: (id) => set({ claudeSessionId: id }),
+  setMessages: (messages) => set({ messages }),
+  clearConversation: () => set({ messages: [], actionLog: [], conversationId: null }),
+  setConversationId: (id) => set({ conversationId: id }),
 
   addActionLogEntry: (e) => set((state) => ({ actionLog: [...state.actionLog, e] })),
   updateActionLogEntry: (id, patch) =>
     set((state) => ({
       actionLog: state.actionLog.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
     })),
+  setActionLog: (entries) => set({ actionLog: entries }),
 
   setAgentRunning: (running) => set({ agentRunning: running }),
-  // Ferme Paramètres/Statistiques dès qu'une confirmation devient en
-  // attente : les trois modales partagent le même z-index (voir global.css),
+  // Ferme Paramètres/Statistiques/Historique dès qu'une confirmation devient
+  // en attente : ces modales partagent le même z-index (voir global.css),
   // donc un panneau déjà ouvert cacherait sinon la confirmation derrière lui
   // — l'agent semblerait bloqué sans qu'aucune raison ne soit visible.
   setPendingConfirmation: (pc) =>
     set(
-      pc ? { pendingConfirmation: pc, settingsOpen: false, statsOpen: false } : { pendingConfirmation: pc }
+      pc
+        ? { pendingConfirmation: pc, settingsOpen: false, statsOpen: false, historyOpen: false }
+        : { pendingConfirmation: pc }
     ),
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   setStatsOpen: (open) => set({ statsOpen: open }),
+  setHistoryOpen: (open) => set({ historyOpen: open }),
 
   setLicense: (l) => set({ license: l }),
   setLicenseLoading: (loading) => set({ licenseLoading: loading }),
 
   setSettings: (s) => set({ settings: s }),
+  setSoul: (soul) => set({ soul }),
 }));
 
 /** Le provider sélectionné est-il utilisable (clé configurée, ou pas requise) ? */

@@ -12,12 +12,6 @@ pub enum ProviderKind {
     OpenAiCompatible,
     Anthropic,
     Gemini,
-    /// "Claude Code (claude -p)" — pas un appel HTTP mais l'invocation locale
-    /// du binaire `claude` (voir `llm::claude_cli`). Réutilise volontairement
-    /// `default_base_url`/`base_url_configurable` pour représenter le nom ou
-    /// chemin de l'exécutable plutôt qu'une URL — la résolution de surcharge
-    /// utilisateur (`provider_overrides`) marche alors sans code dédié.
-    ClaudeCli,
 }
 
 /// Paramètres du flux OAuth PKCE d'un fournisseur qui délivre une clé API en
@@ -50,6 +44,16 @@ pub struct ProviderDefinition {
     pub api_key_required: bool,
     pub oauth: Option<OAuthPkceConfig>,
     pub docs_url: &'static str,
+    /// Page où obtenir une clé/un compte — distincte de `docs_url` quand le
+    /// fournisseur a une page de documentation générale différente de sa
+    /// page d'inscription/gestion de clés. `None` si `docs_url` suffit.
+    pub signup_url: Option<&'static str>,
+    /// Description courte (français) d'un quota gratuit **permanent** —
+    /// vérifiée sur la documentation officielle du fournisseur, pas sur des
+    /// agrégateurs tiers (souvent obsolètes). `None` si le fournisseur n'a
+    /// pas de palier gratuit confirmé (crédit d'essai à expiration exclu :
+    /// voir README, section Fournisseurs, pour la méthodologie).
+    pub free_tier_note: Option<&'static str>,
 }
 
 pub const OPENROUTER_OAUTH: OAuthPkceConfig = OAuthPkceConfig {
@@ -69,6 +73,8 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: None,
         docs_url: "https://platform.openai.com/docs",
+        signup_url: None,
+        free_tier_note: None,
     },
     ProviderDefinition {
         id: "anthropic",
@@ -79,6 +85,8 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: None,
         docs_url: "https://platform.claude.com/docs",
+        signup_url: None,
+        free_tier_note: None,
     },
     ProviderDefinition {
         id: "google",
@@ -88,7 +96,13 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         base_url_configurable: false,
         api_key_required: true,
         oauth: None,
-        docs_url: "https://ai.google.dev/docs",
+        docs_url: "https://ai.google.dev/gemini-api/docs/pricing",
+        signup_url: Some("https://aistudio.google.com/apikey"),
+        free_tier_note: Some(
+            "Quota gratuit permanent sans carte bancaire (Gemini Flash/Flash-Lite/Pro) — débit limité, non \
+             publié précisément par Google ; le contenu envoyé peut être utilisé pour améliorer leurs produits \
+             sur ce palier.",
+        ),
     },
     ProviderDefinition {
         id: "mistral",
@@ -99,6 +113,11 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: None,
         docs_url: "https://docs.mistral.ai",
+        signup_url: Some("https://console.mistral.ai"),
+        free_tier_note: Some(
+            "Mode gratuit (« Experiment ») activé par défaut sans carte bancaire, sur tous les modèles — \
+             limites de débit non publiées, consultables dans la console une fois connecté.",
+        ),
     },
     ProviderDefinition {
         id: "groq",
@@ -108,7 +127,12 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         base_url_configurable: false,
         api_key_required: true,
         oauth: None,
-        docs_url: "https://console.groq.com/docs",
+        docs_url: "https://console.groq.com/docs/rate-limits",
+        signup_url: Some("https://console.groq.com/keys"),
+        free_tier_note: Some(
+            "Free Plan permanent sans carte bancaire (ex. gpt-oss-120b/20b : 30 req/min, 1000 req/jour, \
+             200 000 tokens/jour) — inférence très rapide.",
+        ),
     },
     ProviderDefinition {
         id: "deepseek",
@@ -119,6 +143,8 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: None,
         docs_url: "https://api-docs.deepseek.com",
+        signup_url: None,
+        free_tier_note: None,
     },
     ProviderDefinition {
         id: "xai",
@@ -129,6 +155,8 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: None,
         docs_url: "https://docs.x.ai",
+        signup_url: None,
+        free_tier_note: None,
     },
     ProviderDefinition {
         id: "openrouter",
@@ -139,6 +167,75 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: true,
         oauth: Some(OPENROUTER_OAUTH),
         docs_url: "https://openrouter.ai/docs",
+        signup_url: Some("https://openrouter.ai/keys"),
+        free_tier_note: Some(
+            "Modèles au suffixe « :free » utilisables gratuitement sans carte bancaire — 20 req/min, \
+             50 req/jour (1000/jour à vie après un premier achat de 10 $ de crédits).",
+        ),
+    },
+    ProviderDefinition {
+        id: "cohere",
+        name: "Cohere",
+        kind: ProviderKind::OpenAiCompatible,
+        default_base_url: "https://api.cohere.ai/compatibility/v1",
+        base_url_configurable: false,
+        api_key_required: true,
+        oauth: None,
+        docs_url: "https://docs.cohere.com/docs/compatibility-api",
+        signup_url: Some("https://dashboard.cohere.com/welcome/register"),
+        free_tier_note: Some(
+            "Clé « Trial » gratuite créée à l'inscription, sans carte bancaire, utilisable indéfiniment — \
+             20 req/min sur les modèles Command, plafond global de 1000 appels/mois (usage non commercial).",
+        ),
+    },
+    ProviderDefinition {
+        id: "nvidia",
+        name: "NVIDIA NIM",
+        kind: ProviderKind::OpenAiCompatible,
+        default_base_url: "https://integrate.api.nvidia.com/v1",
+        base_url_configurable: false,
+        api_key_required: true,
+        oauth: None,
+        docs_url: "https://docs.api.nvidia.com/nim/reference/llm-apis",
+        signup_url: Some("https://build.nvidia.com/"),
+        free_tier_note: Some(
+            "Compte NVIDIA Developer Program gratuit (email seulement, pas de carte bancaire) donnant accès à \
+             100+ modèles hébergés (Llama, Mistral, Nemotron…) — débit limité à ~40 req/min, sans garantie de SLA.",
+        ),
+    },
+    ProviderDefinition {
+        id: "sambanova",
+        name: "SambaNova Cloud",
+        kind: ProviderKind::OpenAiCompatible,
+        default_base_url: "https://api.sambanova.ai/v1",
+        base_url_configurable: false,
+        api_key_required: true,
+        oauth: None,
+        docs_url: "https://docs.sambanova.ai/docs/en/features/openai-compatibility",
+        signup_url: Some("https://cloud.sambanova.ai/apis"),
+        free_tier_note: Some(
+            "Palier gratuit permanent tant qu'aucun moyen de paiement n'est lié au compte — 20 req/min, \
+             20 req/jour, 200 000 tokens/jour par modèle (DeepSeek-V3.1, Llama-3.3-70B, gpt-oss-120b). \
+             ⚠️ La documentation officielle est ambiguë sur l'exigence d'une carte : à vérifier à l'inscription.",
+        ),
+    },
+    ProviderDefinition {
+        id: "huggingface",
+        name: "Hugging Face",
+        kind: ProviderKind::OpenAiCompatible,
+        default_base_url: "https://router.huggingface.co/v1",
+        base_url_configurable: false,
+        api_key_required: true,
+        oauth: None,
+        docs_url: "https://huggingface.co/docs/inference-providers/index",
+        signup_url: Some(
+            "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+        ),
+        free_tier_note: Some(
+            "0,10 $ de crédits « Inference Providers » offerts chaque mois (renouvelés), sans carte bancaire, \
+             valables chez ~15 fournisseurs partenaires (Groq, Together, Cerebras, DeepInfra…) — quota minime \
+             mais réel et permanent.",
+        ),
     },
     ProviderDefinition {
         id: "ollama",
@@ -148,7 +245,9 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         base_url_configurable: true,
         api_key_required: false,
         oauth: None,
-        docs_url: "https://github.com/ollama/ollama/blob/main/docs/openai.md",
+        docs_url: "https://docs.ollama.com/api/openai-compatibility",
+        signup_url: None,
+        free_tier_note: None,
     },
     ProviderDefinition {
         id: "custom",
@@ -159,20 +258,8 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         api_key_required: false,
         oauth: None,
         docs_url: "",
-    },
-    ProviderDefinition {
-        id: "claude-code",
-        name: "Claude Code (CLI)",
-        kind: ProviderKind::ClaudeCli,
-        // Nom/chemin de l'exécutable, pas une URL — résolu via le PATH par
-        // défaut. Modifiable si l'utilisateur a installé la CLI ailleurs.
-        default_base_url: "claude",
-        base_url_configurable: true,
-        // Authentification déjà gérée par la CLI elle-même (`claude login`
-        // ou ANTHROPIC_API_KEY) — jamais par le trousseau OS de PinLLM.
-        api_key_required: false,
-        oauth: None,
-        docs_url: "https://docs.claude.com/en/docs/claude-code",
+        signup_url: None,
+        free_tier_note: None,
     },
 ];
 

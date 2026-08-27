@@ -8,25 +8,16 @@ export default function ChatView() {
   const messages = usePinLLMStore((s) => s.messages);
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
   const mode = usePinLLMStore((s) => s.mode);
-  const provider = usePinLLMStore((s) => s.provider);
+  const autoApproveWork = usePinLLMStore((s) => s.settings.autoApproveWork);
   const endRef = useRef<HTMLDivElement>(null);
 
   const visible = messages.filter(
-    (m) => (m.role === "user" || m.role === "assistant") && !!m.content?.trim()
+    (m) => (m.role === "user" || m.role === "assistant") && (!!m.content?.trim() || !!m.reasoning?.trim())
   );
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [visible.length, agentRunning]);
-
-  // "Claude Code (claude -p)" exécute lui-même ses actions en mode Work,
-  // sans passer par la confirmation PinLLM habituelle (voir README, section
-  // Fournisseurs) — le message d'accueil ne doit pas promettre une garantie
-  // qui ne s'applique pas à ce fournisseur précis.
-  const isClaudeCli = provider === "claude-code";
-  const workModeCopy = isClaudeCli
-    ? "Claude Code exécute lui-même ses lectures, écritures et commandes dans ton dossier de travail — sans confirmation préalable de PinLLM (limitation de sa CLI, voir Paramètres > Fournisseurs)."
-    : "Décris ce que tu veux que l'agent fasse dans ton dossier de travail. Chaque lecture est automatique, chaque écriture ou commande te sera d'abord présentée pour confirmation.";
 
   return (
     <div className="chat-panel">
@@ -37,12 +28,19 @@ export default function ChatView() {
             <p>
               {mode === "chat"
                 ? "Pose une question — aucun fichier n'est lu ni modifié en mode Chat, juste une réponse directe du modèle."
-                : workModeCopy}
+                : autoApproveWork
+                  ? "Décris ce que tu veux que l'agent fasse dans ton dossier de travail. Mode automatique activé : chaque lecture, écriture et commande s'exécute sans confirmation préalable."
+                  : "Décris ce que tu veux que l'agent fasse dans ton dossier de travail. Chaque lecture est automatique, chaque écriture ou commande te sera d'abord présentée pour confirmation."}
             </p>
+            {mode === "work" && autoApproveWork && (
+              <p className="field-hint auto-approve-banner" style={{ marginTop: 10 }}>
+                ⚠️ Mode automatique actif — désactivable dans Paramètres &gt; Agent.
+              </p>
+            )}
             <p className="field-hint" style={{ marginTop: 10 }}>
-              PinLLM fonctionne avec ta propre clé API, chez le fournisseur de ton choix (11 au choix —
-              OpenAI, Anthropic, Google, Mistral, Ollama en local…) — rien ne transite par un serveur
-              intermédiaire. Configurable dans Paramètres &gt; Fournisseurs.
+              PinLLM fonctionne avec ta propre clé API, chez le fournisseur de ton choix (14 au choix —
+              OpenAI, Anthropic, Google, Mistral, Ollama en local…, dont plusieurs avec un vrai quota gratuit)
+              — rien ne transite par un serveur intermédiaire. Configurable dans Paramètres &gt; Fournisseurs.
             </p>
           </div>
         ) : (

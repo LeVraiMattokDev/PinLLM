@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { errorMessage } from "@/types";
+import DangerConfirmModal from "./DangerConfirmModal";
 
 function formatDate(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleString("fr-CH");
@@ -14,6 +15,7 @@ export default function LicenseTab() {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   async function activate() {
     if (!key.trim()) return;
@@ -31,10 +33,7 @@ export default function LicenseTab() {
   }
 
   async function deactivate() {
-    const confirmed = window.confirm(
-      "Désactiver la licence ? L'appli redemandera une clé au prochain lancement."
-    );
-    if (!confirmed) return;
+    setConfirmingDeactivate(false);
     setBusy(true);
     setError(null);
     try {
@@ -87,7 +86,11 @@ export default function LicenseTab() {
           )}
         </div>
         {license.state === "valid" && (
-          <button className="btn btn-danger btn-sm" onClick={() => void deactivate()} disabled={busy}>
+          <button
+            className="btn btn-danger btn-sm"
+            onClick={() => setConfirmingDeactivate(true)}
+            disabled={busy}
+          >
             Désactiver
           </button>
         )}
@@ -117,6 +120,16 @@ export default function LicenseTab() {
           </div>
         )}
       </div>
+
+      {confirmingDeactivate && (
+        <DangerConfirmModal
+          title="Désactiver la licence ?"
+          message="L'appli redemandera une clé de licence valide au prochain lancement."
+          confirmLabel="Désactiver"
+          onConfirm={() => void deactivate()}
+          onCancel={() => setConfirmingDeactivate(false)}
+        />
+      )}
     </div>
   );
 }

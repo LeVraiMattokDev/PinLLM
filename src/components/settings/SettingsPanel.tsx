@@ -6,11 +6,12 @@ import { errorMessage, type AppSettings } from "@/types";
 import GeneralTab from "./GeneralTab";
 import ProvidersTab from "./ProvidersTab";
 import AgentTab from "./AgentTab";
+import PersonalityTab from "./PersonalityTab";
 import BudgetTab from "./BudgetTab";
 import LicenseTab from "./LicenseTab";
 import PrivacyTab from "./PrivacyTab";
 
-type TabId = "general" | "providers" | "agent" | "budget" | "license" | "privacy";
+type TabId = "general" | "providers" | "agent" | "personality" | "budget" | "license" | "privacy";
 
 /** Champs ambiants (écrits par TitleBar.tsx, jamais par un onglet) — voir leur usage plus bas. */
 function withoutAmbientFields(s: AppSettings): Omit<AppSettings, "lastProvider" | "lastModel"> {
@@ -24,6 +25,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "general", label: "Général" },
   { id: "providers", label: "Fournisseurs" },
   { id: "agent", label: "Agent" },
+  { id: "personality", label: "Personnalité" },
   { id: "budget", label: "Statistiques & budget" },
   { id: "license", label: "Licence" },
   { id: "privacy", label: "Confidentialité" },
@@ -107,12 +109,15 @@ export default function SettingsPanel() {
           <div className="settings-content">
             {tab === "general" && <GeneralTab settings={draft} onChange={patchDraft} />}
             {/* Reste monté (juste masqué) plutôt que démonté comme les autres onglets :
-                ApiKeyField/ClaudeCliField gardent leur saisie en cours dans un état local
-                non lifté — un démontage la perdrait silencieusement en changeant d'onglet. */}
+                ApiKeyField garde sa saisie en cours dans un état local non lifté — un
+                démontage la perdrait silencieusement en changeant d'onglet. */}
             <div style={{ display: tab === "providers" ? "block" : "none" }}>
               <ProvidersTab />
             </div>
             {tab === "agent" && <AgentTab settings={draft} onChange={patchDraft} />}
+            <div style={{ display: tab === "personality" ? "block" : "none" }}>
+              <PersonalityTab />
+            </div>
             {tab === "budget" && <BudgetTab settings={draft} onChange={patchDraft} />}
             {tab === "license" && <LicenseTab />}
             {tab === "privacy" && <PrivacyTab />}

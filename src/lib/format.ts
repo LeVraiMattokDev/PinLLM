@@ -14,6 +14,17 @@ export function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+/** `unixSeconds` (pas des ms — c'est le format renvoyé par conversations.rs). */
+export function formatDateTime(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleString("fr-CH", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function formatNumber(n: number): string {
   return new Intl.NumberFormat("fr-CH").format(Math.round(n));
 }

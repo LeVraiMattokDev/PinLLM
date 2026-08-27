@@ -10,10 +10,18 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: serde_json::Value,
+    /// Opaque, uniquement renseigné par `llm::gemini` (modèles "thinking",
+    /// Gemini 3+) — Google exige de renvoyer tel quel ce jeton au tour
+    /// suivant sur le *premier* appel de fonction d'un tour, sinon l'appel
+    /// suivant échoue en 400 ("Function call is missing a thought_signature").
+    /// `None` pour tous les autres fournisseurs, qui n'ont pas ce concept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought_signature: Option<String>,
 }
 
 /// Message générique, indépendant du provider. Un message assistant peut
@@ -77,11 +85,14 @@ pub struct ChatResponse {
     pub stop_reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
-    /// Uniquement renseigné par le fournisseur "Claude Code (claude -p)"
-    /// (`llm::claude_cli`) — identifiant de session CLI à renvoyer via
-    /// `--resume` au tour suivant, pour que Claude Code garde son propre
-    /// contexte sans que PinLLM ait à le reconstituer. `None` pour tous les
-    /// autres fournisseurs.
+    /// Raisonnement/"thinking" du modèle, quand le fournisseur le distingue
+    /// structurellement de sa réponse finale (Gemini : parts marquées
+    /// `thought: true` ; Anthropic : blocks `thinking` ; DeepSeek et
+    /// assimilés : `message.reasoning_content`) — jamais mélangé à `content`,
+    /// affiché séparément côté frontend (repli/dépli), jamais renvoyé dans
+    /// l'historique au tour suivant (voir agentLoop.ts). `None` si le
+    /// fournisseur ne fait pas cette distinction ou si le modèle ne "pense"
+    /// pas pour cette réponse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
+    pub reasoning: Option<String>,
 }

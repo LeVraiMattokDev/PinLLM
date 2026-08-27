@@ -8,6 +8,14 @@ export interface ToolCall {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /**
+   * Uniquement renseigné par Gemini (modèles "thinking", Gemini 3+) — jeton
+   * opaque à renvoyer tel quel au tour suivant (voir llm/gemini.rs). Le
+   * frontend ne le lit ni ne l'interprète jamais, seulement le transporte :
+   * il vit dans `store.messages` et repart avec l'historique complet au
+   * prochain appel `chat_completion`.
+   */
+  thoughtSignature?: string;
 }
 
 export interface ChatMessage {
@@ -18,6 +26,15 @@ export interface ChatMessage {
   toolCallId?: string;
   /** Requis quand role === "tool" — voir le commentaire sur ce champ côté Rust (Gemini en a besoin). */
   toolName?: string;
+  /**
+   * Raisonnement/"thinking" du modèle pour ce message (voir ChatResponse.reasoning)
+   * — copié ici pour l'affichage uniquement (repli/dépli, MessageBubble.tsx).
+   * Champ purement frontend : `ChatMessage` côté Rust ne le connaît pas, il
+   * est ignoré sans erreur s'il est renvoyé dans l'historique (jamais lu par
+   * `build_contents_and_system`/`build_messages`) — jamais réinjecté comme
+   * du raisonnement au tour suivant, volontairement.
+   */
+  reasoning?: string;
 }
 
 export interface ToolSpec {
@@ -39,8 +56,13 @@ export interface ChatResponse {
   toolCalls: ToolCall[];
   stopReason: StopReason;
   usage?: Usage;
-  /** Uniquement renseigné par le fournisseur "Claude Code (claude -p)" — voir agentLoop.ts. */
-  sessionId?: string;
+  /**
+   * Raisonnement du modèle, distinct de la réponse finale, quand le
+   * fournisseur fait cette distinction structurellement (Gemini "thinking",
+   * DeepSeek-R1 `reasoning_content`…) — voir llm/gemini.rs et
+   * llm/openai_compatible.rs. Jamais mélangé à `content`.
+   */
+  reasoning?: string;
 }
 
 export interface ModelInfo {
@@ -52,7 +74,7 @@ export interface ModelInfo {
 // providers existent, avec quelle URL/authentification) vit uniquement côté
 // Rust ; le frontend le récupère via `list_providers` plutôt que de le
 // dupliquer ici (une seule source de vérité, voir commands/providers.rs).
-export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini" | "claudeCli";
+export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini";
 
 export interface ProviderInfo {
   id: string;
@@ -63,4 +85,8 @@ export interface ProviderInfo {
   apiKeyRequired: boolean;
   oauthAvailable: boolean;
   docsUrl: string;
+  /** Un bouton "Obtenir une clé" distinct de "Documentation" a-t-il un sens ? Voir api.openProviderLink. */
+  hasSignupUrl: boolean;
+  /** Description courte d'un quota gratuit permanent, si ce fournisseur en propose un. */
+  freeTierNote?: string;
 }

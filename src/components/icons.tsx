@@ -93,3 +93,35 @@ export function IconLock(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+/** Historique des conversations — cadran d'horloge avec une flèche de retour, pas une simple pendule. */
+export function IconHistory(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M3 12a9 9 0 1 0 2.64-6.36" />
+      <path d="M3 4.5V9h4.5" />
+      <path d="M12 8v4l3 2" />
+    </Icon>
+  );
+}
+
+/** Corbeille — utilisée pour la suppression d'une conversation dans le panneau Historique. */
+export function IconTrash(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 7h16" />
+      <path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2" />
+      <path d="M6.5 7 7 19.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L17.5 7" />
+      <path d="M10 11v6M14 11v6" />
+    </Icon>
+  );
+}
+
+/** "+" plein — bouton "nouvelle conversation" dans le panneau Historique. */
+export function IconPlus(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </Icon>
+  );
+}

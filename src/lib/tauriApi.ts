@@ -6,6 +6,8 @@ import type {
   AppSettings,
   ChatResponse,
   CommandResult,
+  Conversation,
+  ConversationSummary,
   DirEntryInfo,
   FileContent,
   HistoryEntry,
@@ -13,6 +15,7 @@ import type {
   ModelInfo,
   ProviderInfo,
   ProviderKeyStatus,
+  Soul,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
@@ -53,9 +56,10 @@ export const tauriApi: PinLLMApi = {
     invoke<ProviderInfo>("set_provider_base_url", { provider, baseUrl, name }),
   listModels: (provider) => invoke<ModelInfo[]>("list_models", { provider }),
   connectProviderOAuth: (provider) => invoke<void>("connect_provider_oauth", { provider }),
+  openProviderLink: (provider, link) => invoke<void>("open_provider_link", { provider, link }),
 
-  chatCompletion: (provider, model, messages, tools, temperature, sessionId) =>
-    invoke<ChatResponse>("chat_completion", { provider, model, messages, tools, temperature, sessionId }),
+  chatCompletion: (provider, model, messages, tools, temperature) =>
+    invoke<ChatResponse>("chat_completion", { provider, model, messages, tools, temperature }),
 
   recordActionStat: (kind, status) => invoke<void>("record_action_stat", { kind, status }),
   getUsageStats: (days) => invoke<UsageStats>("get_usage_stats", { days }),
@@ -69,4 +73,12 @@ export const tauriApi: PinLLMApi = {
   deactivateLicense: () => invoke<void>("deactivate_license"),
 
   getAppVersion: () => getVersion(),
+
+  listConversations: () => invoke<ConversationSummary[]>("list_conversations"),
+  getConversation: (id) => invoke<Conversation>("get_conversation", { id }),
+  saveConversation: (conversation) => invoke<void>("save_conversation", { args: conversation }),
+  deleteConversation: (id) => invoke<void>("delete_conversation", { id }),
+
+  getSoul: () => invoke<Soul>("get_soul"),
+  saveSoul: (chat, work) => invoke<void>("save_soul", { chat, work }),
 };

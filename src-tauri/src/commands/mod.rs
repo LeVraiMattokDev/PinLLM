@@ -1,10 +1,12 @@
 pub mod chat;
+pub mod conversations_cmds;
 pub mod fs_tools;
 pub mod license_cmds;
 pub mod providers;
 pub mod secrets;
 pub mod settings_cmds;
 pub mod shell_tools;
+pub mod soul_cmds;
 pub mod stats;
 pub mod workspace_cmds;
 

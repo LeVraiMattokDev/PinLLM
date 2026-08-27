@@ -47,9 +47,18 @@ fn build_contents_and_system(
                     }
                 }
                 for tc in &m.tool_calls {
-                    parts.push(json!({
+                    let mut part = json!({
                         "functionCall": { "name": tc.name, "id": tc.id, "args": tc.arguments }
-                    }));
+                    });
+                    // Champ frère de "functionCall", pas imbriqué dedans — doit être
+                    // renvoyé tel quel (voir ai.google.dev/gemini-api/docs/thinking#signatures),
+                    // sinon Gemini rejette le tour suivant en 400. Absent pour tout appel
+                    // parallèle après le premier d'un même tour (Gemini ne le fournit
+                    // alors pas non plus) : rien à faire dans ce cas, l'omettre est correct.
+                    if let Some(sig) = &tc.thought_signature {
+                        part["thoughtSignature"] = json!(sig);
+                    }
+                    parts.push(part);
                 }
                 contents.push(json!({ "role": "model", "parts": parts }));
             }
@@ -88,6 +97,45 @@ fn build_tools(tools: &[ToolSpec]) -> Option<serde_json::Value> {
             .map(|t| json!({ "name": t.name, "description": t.description, "parameters": t.parameters }))
             .collect::<Vec<_>>()
     }]))
+}
+
+/// Extrait (contenu final, raisonnement, appels d'outils) d'un tableau
+/// `content.parts` — factorisé hors de `chat_completion` pour être testable
+/// sans faire de vraie requête HTTP. Une part de "réflexion" (résumé du
+/// raisonnement interne, modèles "thinking") porte `thought: true` — même
+/// champ `text` que la réponse finale, donc jamais concaténée aveuglément
+/// dans le contenu sous peine de mélanger raisonnement et réponse dans le
+/// même texte visible (c'était le bug avant l'introduction de cette fonction).
+fn parse_parts(parts: &[serde_json::Value]) -> (String, String, Vec<ToolCall>) {
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut tool_calls = Vec::new();
+
+    for (i, part) in parts.iter().enumerate() {
+        if let Some(t) = part["text"].as_str() {
+            if part["thought"].as_bool() == Some(true) {
+                reasoning.push_str(t);
+            } else {
+                content.push_str(t);
+            }
+        }
+        if part.get("functionCall").is_some() {
+            let fc = &part["functionCall"];
+            let id = fc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("call_{}", i));
+            // `thoughtSignature` est un champ frère de `functionCall` sur la
+            // *part*, pas imbriqué dedans (voir doc citée plus haut) — et
+            // seul le premier appel d'un tour parallèle en porte un.
+            let thought_signature = part["thoughtSignature"].as_str().map(|s| s.to_string());
+            tool_calls.push(ToolCall {
+                id,
+                name: fc["name"].as_str().unwrap_or_default().to_string(),
+                arguments: fc["args"].clone(),
+                thought_signature,
+            });
+        }
+    }
+
+    (content, reasoning, tool_calls)
 }
 
 pub async fn chat_completion(
@@ -132,24 +180,8 @@ pub async fn chat_completion(
         .get(0)
         .ok_or_else(|| AppError::ProviderResponse("réponse Gemini sans 'candidates'".to_string()))?;
 
-    let mut content = String::new();
-    let mut tool_calls = Vec::new();
-    if let Some(parts) = candidate["content"]["parts"].as_array() {
-        for (i, part) in parts.iter().enumerate() {
-            if let Some(t) = part["text"].as_str() {
-                content.push_str(t);
-            }
-            if part.get("functionCall").is_some() {
-                let fc = &part["functionCall"];
-                let id = fc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("call_{}", i));
-                tool_calls.push(ToolCall {
-                    id,
-                    name: fc["name"].as_str().unwrap_or_default().to_string(),
-                    arguments: fc["args"].clone(),
-                });
-            }
-        }
-    }
+    let parts = candidate["content"]["parts"].as_array().cloned().unwrap_or_default();
+    let (content, reasoning, tool_calls) = parse_parts(&parts);
 
     let stop_reason = if !tool_calls.is_empty() {
         "tool_calls".to_string()
@@ -172,7 +204,7 @@ pub async fn chat_completion(
         tool_calls,
         stop_reason,
         usage,
-        session_id: None,
+        reasoning: if reasoning.is_empty() { None } else { Some(reasoning) },
     })
 }
 
@@ -211,4 +243,69 @@ pub async fn list_models(
         })
         .collect();
     Ok(models)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separates_thought_parts_from_the_final_answer() {
+        let parts: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[
+                { "text": "Le raisonnement interne du modèle.", "thought": true },
+                { "text": "La réponse finale visible." }
+            ]"#,
+        )
+        .unwrap();
+
+        let (content, reasoning, tool_calls) = parse_parts(&parts);
+
+        assert_eq!(content, "La réponse finale visible.");
+        assert_eq!(reasoning, "Le raisonnement interne du modèle.");
+        assert!(tool_calls.is_empty());
+    }
+
+    #[test]
+    fn a_part_without_thought_is_never_treated_as_reasoning() {
+        let parts: Vec<serde_json::Value> =
+            serde_json::from_str(r#"[{ "text": "Réponse normale, sans modèle 'thinking'." }]"#).unwrap();
+
+        let (content, reasoning, _) = parse_parts(&parts);
+
+        assert_eq!(content, "Réponse normale, sans modèle 'thinking'.");
+        assert_eq!(reasoning, "");
+    }
+
+    #[test]
+    fn thought_false_is_treated_as_content_not_reasoning() {
+        let parts: Vec<serde_json::Value> =
+            serde_json::from_str(r#"[{ "text": "Texte normal.", "thought": false }]"#).unwrap();
+
+        let (content, reasoning, _) = parse_parts(&parts);
+
+        assert_eq!(content, "Texte normal.");
+        assert_eq!(reasoning, "");
+    }
+
+    #[test]
+    fn function_call_thought_signature_is_still_captured_alongside_reasoning() {
+        let parts: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[
+                { "text": "Je dois lister le dossier.", "thought": true },
+                {
+                    "functionCall": { "name": "list_dir", "id": "call_1", "args": { "path": "." } },
+                    "thoughtSignature": "opaque-signature"
+                }
+            ]"#,
+        )
+        .unwrap();
+
+        let (content, reasoning, tool_calls) = parse_parts(&parts);
+
+        assert_eq!(content, "");
+        assert_eq!(reasoning, "Je dois lister le dossier.");
+        assert_eq!(tool_calls.len(), 1);
+        assert_eq!(tool_calls[0].thought_signature.as_deref(), Some("opaque-signature"));
+    }
 }

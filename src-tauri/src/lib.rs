@@ -1,4 +1,5 @@
 mod commands;
+mod conversations;
 mod error;
 mod history;
 mod license;
@@ -7,6 +8,7 @@ mod oauth;
 mod pricing;
 mod provider_overrides;
 mod settings;
+mod soul;
 mod state;
 mod usage;
 mod workspace;
@@ -36,6 +38,7 @@ pub fn run() {
             commands::providers::set_provider_base_url,
             commands::providers::list_models,
             commands::providers::connect_provider_oauth,
+            commands::providers::open_provider_link,
             commands::chat::chat_completion,
             commands::stats::record_action_stat,
             commands::stats::get_usage_stats,
@@ -45,6 +48,12 @@ pub fn run() {
             commands::license_cmds::deactivate_license,
             commands::settings_cmds::get_settings,
             commands::settings_cmds::save_settings,
+            commands::conversations_cmds::list_conversations,
+            commands::conversations_cmds::get_conversation,
+            commands::conversations_cmds::save_conversation,
+            commands::conversations_cmds::delete_conversation,
+            commands::soul_cmds::get_soul,
+            commands::soul_cmds::save_soul,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de PinLLM");

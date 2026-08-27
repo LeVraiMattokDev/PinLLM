@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { errorMessage } from "@/types";
+import DangerConfirmModal from "./DangerConfirmModal";
 
 export default function PrivacyTab() {
   const providers = usePinLLMStore((s) => s.providers);
@@ -11,16 +12,14 @@ export default function PrivacyTab() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
     void api.getAppVersion().then(setVersion);
   }, []);
 
   async function clearAllKeys() {
-    const confirmed = window.confirm(
-      "Supprimer toutes les clés API enregistrées pour tous les fournisseurs ?"
-    );
-    if (!confirmed) return;
+    setConfirmingClear(false);
     setBusy(true);
     setError(null);
     setDone(false);
@@ -58,7 +57,7 @@ export default function PrivacyTab() {
             {error && <span style={{ color: "var(--danger)" }}> {error}</span>}
           </div>
         </div>
-        <button className="btn btn-danger btn-sm" onClick={() => void clearAllKeys()} disabled={busy}>
+        <button className="btn btn-danger btn-sm" onClick={() => setConfirmingClear(true)} disabled={busy}>
           Effacer
         </button>
       </div>
@@ -66,6 +65,16 @@ export default function PrivacyTab() {
       <div className="field-hint" style={{ marginTop: 24, textAlign: "center" }}>
         PinLLM {version ?? "…"}
       </div>
+
+      {confirmingClear && (
+        <DangerConfirmModal
+          title="Effacer toutes les clés API ?"
+          message="Supprime les clés de tous les fournisseurs du trousseau OS. Irréversible — il faudra les ressaisir."
+          confirmLabel="Effacer"
+          onConfirm={() => void clearAllKeys()}
+          onCancel={() => setConfirmingClear(false)}
+        />
+      )}
     </div>
   );
 }

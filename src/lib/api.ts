@@ -3,6 +3,8 @@ import type {
   ChatMessage,
   ChatResponse,
   CommandResult,
+  Conversation,
+  ConversationSummary,
   DirEntryInfo,
   FileContent,
   HistoryEntry,
@@ -10,6 +12,7 @@ import type {
   ModelInfo,
   ProviderInfo,
   ProviderKeyStatus,
+  Soul,
   ToolSpec,
   UsageStats,
   WorkspaceInfo,
@@ -47,15 +50,15 @@ export interface PinLLMApi {
   setProviderBaseUrl(provider: string, baseUrl: string, name?: string): Promise<ProviderInfo>;
   listModels(provider: string): Promise<ModelInfo[]>;
   connectProviderOAuth(provider: string): Promise<void>;
+  /** Ouvre le navigateur système sur la doc ou la page d'inscription du fournisseur (URL résolue côté Rust). */
+  openProviderLink(provider: string, link: "docs" | "signup"): Promise<void>;
 
   chatCompletion(
     provider: string,
     model: string,
     messages: ChatMessage[],
     tools: ToolSpec[],
-    temperature?: number,
-    /** Continuité de session CLI — uniquement significatif pour "Claude Code (claude -p)". */
-    sessionId?: string
+    temperature?: number
   ): Promise<ChatResponse>;
 
   recordActionStat(kind: string, status: string): Promise<void>;
@@ -70,4 +73,12 @@ export interface PinLLMApi {
   deactivateLicense(): Promise<void>;
 
   getAppVersion(): Promise<string>;
+
+  listConversations(): Promise<ConversationSummary[]>;
+  getConversation(id: string): Promise<Conversation>;
+  saveConversation(conversation: Conversation): Promise<void>;
+  deleteConversation(id: string): Promise<void>;
+
+  getSoul(): Promise<Soul>;
+  saveSoul(chat: string, work: string): Promise<void>;
 }

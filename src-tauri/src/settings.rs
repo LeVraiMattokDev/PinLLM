@@ -47,10 +47,24 @@ pub struct AppSettings {
     /// Étend (jamais ne réduit) la confirmation obligatoire : demande
     /// aussi confirmation avant `read_file`/`list_dir`. Les trois actions
     /// destructives (`create_file`/`edit_file`/`execute_command`)
-    /// réclament une confirmation dans tous les cas, ce champ ne peut pas
-    /// la désactiver — voir `CONFIRMATION_REQUIRED` côté frontend.
+    /// réclament une confirmation dans tous les cas — sauf si
+    /// `auto_approve_work` est actif, seul réglage qui peut la désactiver
+    /// (voir son propre commentaire ci-dessous et `CONFIRMATION_REQUIRED`
+    /// côté frontend).
     #[serde(default)]
     pub confirm_reads: bool,
+    /// Mode automatique du mode Work : quand actif, **aucune** action
+    /// (lecture, écriture, commande shell) ne demande confirmation —
+    /// `needsConfirmation` (agentLoop.ts) court-circuite tout, y compris
+    /// `CONFIRMATION_REQUIRED`. Défaut `false` (comportement historique,
+    /// confirmation obligatoire) : ce champ n'existant pas dans un
+    /// `settings.json` antérieur à son introduction, `#[serde(default)]`
+    /// désérialise en `false` — jamais activé silencieusement pour un
+    /// utilisateur existant. Le sandboxing (`workspace::resolve_in_workspace`)
+    /// reste actif dans tous les cas : ce réglage lève la confirmation UX
+    /// côté frontend, jamais la limite au dossier de travail côté backend.
+    #[serde(default)]
+    pub auto_approve_work: bool,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
 }
@@ -65,6 +79,7 @@ impl Default for AppSettings {
             max_tool_iterations: default_max_tool_iterations(),
             temperature: None,
             confirm_reads: false,
+            auto_approve_work: false,
             monthly_budget_usd: None,
         }
     }

@@ -3,7 +3,15 @@ import { useEffect, useRef } from "react";
 import { api } from "@/lib/tauri";
 import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
 import { errorMessage } from "@/types";
-import { IconChat, IconFolder, IconPin, IconSettings, IconStats, IconWork } from "@/components/icons";
+import {
+  IconChat,
+  IconFolder,
+  IconHistory,
+  IconPin,
+  IconSettings,
+  IconStats,
+  IconWork,
+} from "@/components/icons";
 
 export default function TitleBar() {
   const workspace = usePinLLMStore((s) => s.workspace);
@@ -27,6 +35,7 @@ export default function TitleBar() {
 
   const setSettingsOpen = usePinLLMStore((s) => s.setSettingsOpen);
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
+  const setHistoryOpen = usePinLLMStore((s) => s.setHistoryOpen);
   const clearConversation = usePinLLMStore((s) => s.clearConversation);
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
   const pendingConfirmation = usePinLLMStore((s) => s.pendingConfirmation);
@@ -159,6 +168,14 @@ export default function TitleBar() {
         )}
       </select>
 
+      <button
+        className="icon-btn"
+        onClick={() => setHistoryOpen(true)}
+        title={pendingConfirmation ? "Une confirmation est en attente" : "Historique des conversations"}
+        disabled={!!pendingConfirmation}
+      >
+        <IconHistory />
+      </button>
       <button
         className="icon-btn"
         onClick={() => setStatsOpen(true)}

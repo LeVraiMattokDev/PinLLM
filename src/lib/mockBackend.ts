@@ -3,6 +3,8 @@ import type {
   AppSettings,
   ChatResponse,
   CommandResult,
+  Conversation,
+  ConversationSummary,
   DirEntryInfo,
   FileContent,
   HistoryEntry,
@@ -12,6 +14,7 @@ import type {
   ModelStat,
   ProviderInfo,
   ProviderKeyStatus,
+  Soul,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
@@ -32,6 +35,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: false,
     docsUrl: "https://platform.openai.com/docs",
+    hasSignupUrl: false,
   },
   {
     id: "anthropic",
@@ -42,6 +46,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: false,
     docsUrl: "https://platform.claude.com/docs",
+    hasSignupUrl: false,
   },
   {
     id: "google",
@@ -51,7 +56,10 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     baseUrlConfigurable: false,
     apiKeyRequired: true,
     oauthAvailable: false,
-    docsUrl: "https://ai.google.dev/docs",
+    docsUrl: "https://ai.google.dev/gemini-api/docs/pricing",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Quota gratuit permanent sans carte bancaire (Gemini Flash/Flash-Lite/Pro) — débit limité, non publié précisément par Google ; le contenu envoyé peut être utilisé pour améliorer leurs produits sur ce palier.",
   },
   {
     id: "mistral",
@@ -62,6 +70,9 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: false,
     docsUrl: "https://docs.mistral.ai",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Mode gratuit (« Experiment ») activé par défaut sans carte bancaire, sur tous les modèles — limites de débit non publiées, consultables dans la console une fois connecté.",
   },
   {
     id: "groq",
@@ -71,7 +82,10 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     baseUrlConfigurable: false,
     apiKeyRequired: true,
     oauthAvailable: false,
-    docsUrl: "https://console.groq.com/docs",
+    docsUrl: "https://console.groq.com/docs/rate-limits",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Free Plan permanent sans carte bancaire (ex. gpt-oss-120b/20b : 30 req/min, 1000 req/jour, 200 000 tokens/jour) — inférence très rapide.",
   },
   {
     id: "deepseek",
@@ -82,6 +96,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: false,
     docsUrl: "https://api-docs.deepseek.com",
+    hasSignupUrl: false,
   },
   {
     id: "xai",
@@ -92,6 +107,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: false,
     docsUrl: "https://docs.x.ai",
+    hasSignupUrl: false,
   },
   {
     id: "openrouter",
@@ -102,6 +118,61 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: true,
     oauthAvailable: true,
     docsUrl: "https://openrouter.ai/docs",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Modèles au suffixe « :free » utilisables gratuitement sans carte bancaire — 20 req/min, 50 req/jour (1000/jour à vie après un premier achat de 10 $ de crédits).",
+  },
+  {
+    id: "cohere",
+    name: "Cohere",
+    kind: "openAiCompatible",
+    baseUrl: "https://api.cohere.ai/compatibility/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://docs.cohere.com/docs/compatibility-api",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Clé « Trial » gratuite créée à l'inscription, sans carte bancaire, utilisable indéfiniment — 20 req/min sur les modèles Command, plafond global de 1000 appels/mois (usage non commercial).",
+  },
+  {
+    id: "nvidia",
+    name: "NVIDIA NIM",
+    kind: "openAiCompatible",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://docs.api.nvidia.com/nim/reference/llm-apis",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Compte NVIDIA Developer Program gratuit (email seulement, pas de carte bancaire) donnant accès à 100+ modèles hébergés (Llama, Mistral, Nemotron…) — débit limité à ~40 req/min, sans garantie de SLA.",
+  },
+  {
+    id: "sambanova",
+    name: "SambaNova Cloud",
+    kind: "openAiCompatible",
+    baseUrl: "https://api.sambanova.ai/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://docs.sambanova.ai/docs/en/features/openai-compatibility",
+    hasSignupUrl: true,
+    freeTierNote:
+      "Palier gratuit permanent tant qu'aucun moyen de paiement n'est lié au compte — 20 req/min, 20 req/jour, 200 000 tokens/jour par modèle (DeepSeek-V3.1, Llama-3.3-70B, gpt-oss-120b). ⚠️ La documentation officielle est ambiguë sur l'exigence d'une carte : à vérifier à l'inscription.",
+  },
+  {
+    id: "huggingface",
+    name: "Hugging Face",
+    kind: "openAiCompatible",
+    baseUrl: "https://router.huggingface.co/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://huggingface.co/docs/inference-providers/index",
+    hasSignupUrl: true,
+    freeTierNote:
+      "0,10 $ de crédits « Inference Providers » offerts chaque mois (renouvelés), sans carte bancaire, valables chez ~15 fournisseurs partenaires (Groq, Together, Cerebras, DeepInfra…) — quota minime mais réel et permanent.",
   },
   {
     id: "ollama",
@@ -111,7 +182,8 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     baseUrlConfigurable: true,
     apiKeyRequired: false,
     oauthAvailable: false,
-    docsUrl: "https://github.com/ollama/ollama/blob/main/docs/openai.md",
+    docsUrl: "https://docs.ollama.com/api/openai-compatibility",
+    hasSignupUrl: false,
   },
   {
     id: "custom",
@@ -122,16 +194,7 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
     apiKeyRequired: false,
     oauthAvailable: false,
     docsUrl: "",
-  },
-  {
-    id: "claude-code",
-    name: "Claude Code (CLI)",
-    kind: "claudeCli",
-    baseUrl: "claude",
-    baseUrlConfigurable: true,
-    apiKeyRequired: false,
-    oauthAvailable: false,
-    docsUrl: "https://docs.claude.com/en/docs/claude-code",
+    hasSignupUrl: false,
   },
 ];
 
@@ -150,11 +213,21 @@ const MOCK_MODELS: Record<string, ModelInfo[]> = {
     { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
     { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
   ],
-  "claude-code": [
-    { id: "sonnet", label: "Claude Sonnet (dernier)" },
-    { id: "opus", label: "Claude Opus (dernier)" },
-    { id: "haiku", label: "Claude Haiku (dernier)" },
-    { id: "fable", label: "Claude Fable (dernier)" },
+  cohere: [
+    { id: "command-a-03-2025", label: "Command A" },
+    { id: "command-r-plus", label: "Command R+" },
+  ],
+  nvidia: [
+    { id: "meta/llama-3.3-70b-instruct", label: "Llama 3.3 70B Instruct" },
+    { id: "mistralai/mixtral-8x22b-instruct-v0.1", label: "Mixtral 8x22B Instruct" },
+  ],
+  sambanova: [
+    { id: "DeepSeek-V3.1", label: "DeepSeek V3.1" },
+    { id: "Meta-Llama-3.3-70B-Instruct", label: "Llama 3.3 70B Instruct" },
+  ],
+  huggingface: [
+    { id: "openai/gpt-oss-120b:fastest", label: "gpt-oss-120b (fastest)" },
+    { id: "deepseek-ai/DeepSeek-V3.1:fastest", label: "DeepSeek V3.1 (fastest)" },
   ],
 };
 
@@ -186,6 +259,8 @@ let mockSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
 // non vide "active" une fausse licence, pour pouvoir tester l'écran de
 // gate/les onglets Paramètres sans backend Rust ni vraie clé signée.
 let mockLicense: LicenseStatus = { state: "none" };
+let mockConversations: Conversation[] = [];
+let mockSoul: Soul = { chat: "", work: "" };
 
 /** Simule des tokens + un coût plausible, pour rendre le panneau Statistiques testable en mode démo. */
 function mockUsage(provider: string, model: string) {
@@ -368,6 +443,14 @@ export const mockApi: PinLLMApi = {
     await delay(600);
     localStorage.setItem(`pinllm-mock-key-${provider}`, "1");
   },
+  async openProviderLink(provider, _link) {
+    await delay(60);
+    // Contrairement à tauriApi.ts, l'URL réelle de signup n'est pas exposée
+    // au frontend (résolue uniquement côté Rust, voir types/llm.ts) — le mock
+    // n'a que docsUrl sous la main, donc les deux liens y pointent pareil.
+    const url = MOCK_PROVIDERS.find((p) => p.id === provider)?.docsUrl;
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  },
 
   async chatCompletion(provider, model, messages) {
     await delay(500);
@@ -465,6 +548,42 @@ export const mockApi: PinLLMApi = {
 
   async getAppVersion() {
     return "0.1.0";
+  },
+
+  async listConversations() {
+    await delay(60);
+    return [...mockConversations]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map(({ messages: _messages, ...summary }) => summary satisfies ConversationSummary);
+  },
+  async getConversation(id) {
+    await delay(60);
+    const found = mockConversations.find((c) => c.id === id);
+    if (!found) throw { kind: "Validation", message: `conversation introuvable : ${id}` };
+    return found;
+  },
+  async saveConversation(conversation) {
+    await delay(60);
+    const now = Math.floor(Date.now() / 1000);
+    const existing = mockConversations.find((c) => c.id === conversation.id);
+    if (existing) {
+      Object.assign(existing, conversation, { createdAt: existing.createdAt, updatedAt: now });
+    } else {
+      mockConversations.push({ ...conversation, createdAt: now, updatedAt: now });
+    }
+  },
+  async deleteConversation(id) {
+    await delay(60);
+    mockConversations = mockConversations.filter((c) => c.id !== id);
+  },
+
+  async getSoul() {
+    await delay(60);
+    return mockSoul;
+  },
+  async saveSoul(chat, work) {
+    await delay(60);
+    mockSoul = { chat, work };
   },
 
   async getUsageStats() {

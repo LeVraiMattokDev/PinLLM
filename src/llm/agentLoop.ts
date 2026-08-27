@@ -1,6 +1,7 @@
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { waitForConfirmation } from "@/lib/confirmationBroker";
+import { persistCurrentConversation } from "@/lib/conversations";
 import { truncate } from "@/lib/format";
 import type {
   ActionKind,
@@ -14,17 +15,30 @@ import { CONFIRMATION_REQUIRED, errorMessage } from "@/types";
 import { TOOL_NAME_TO_KIND, TOOL_SPECS } from "./tools";
 
 /**
- * `CONFIRMATION_REQUIRED` (create/edit/execute) est un plancher immuable —
- * jamais désactivable par un réglage, voir README. `settings.confirmReads`
- * ne fait qu'étendre cet ensemble, jamais le réduire.
+ * `CONFIRMATION_REQUIRED` (create/edit/execute) est un plancher que
+ * `settings.confirmReads` ne peut qu'étendre, jamais réduire — voir README.
+ * Seul `settings.autoApproveWork` (Paramètres > Agent, "Mode automatique",
+ * opt-in explicite) peut le lever entièrement : c'est un choix délibéré de
+ * l'utilisateur, pas une réduction silencieuse de la garantie par défaut.
+ * Ne lève que la confirmation UX — le sandboxing au dossier de travail
+ * (`workspace::resolve_in_workspace`) reste appliqué côté backend dans tous
+ * les cas, ce réglage ne le désactive jamais.
  */
 function needsConfirmation(kind: ActionKind, settings: AppSettings): boolean {
+  if (settings.autoApproveWork) return false;
   if (CONFIRMATION_REQUIRED.has(kind)) return true;
   return settings.confirmReads && (kind === "read_file" || kind === "list_dir");
 }
 
-function buildWorkSystemPrompt(workspaceName: string | null): string {
-  return [
+/**
+ * `soulWork` (voir Paramètres > Personnalité, fichier soul.md) vient
+ * TOUJOURS après ces règles, jamais à leur place — sandboxing et
+ * confirmation obligatoire ne sont pas négociables via ce fichier, quoi que
+ * l'utilisateur y écrive (voir soul.rs, même principe que
+ * `CONFIRMATION_REQUIRED` côté agent).
+ */
+function buildWorkSystemPrompt(workspaceName: string | null, soulWork: string): string {
+  const base = [
     "Tu es PinLLM, un agent IA qui aide l'utilisateur en travaillant directement sur son ordinateur.",
     workspaceName
       ? `Le dossier de travail actif est "${workspaceName}". Tous les chemins de fichiers que tu manipules sont relatifs à sa racine.`
@@ -33,6 +47,7 @@ function buildWorkSystemPrompt(workspaceName: string | null): string {
     "Les actions create_file, edit_file et execute_command demandent une confirmation explicite de l'utilisateur avant exécution : il peut refuser, auquel cas tu dois t'adapter plutôt qu'insister.",
     "Sois concis dans tes réponses en texte ; laisse le journal d'actions parler pour le détail de ce que tu fais.",
   ].join("\n");
+  return soulWork.trim() ? `${base}\n\n${soulWork.trim()}` : base;
 }
 
 function summarize(kind: ActionKind, args: Record<string, unknown>): string {
@@ -208,17 +223,25 @@ async function runTool(toolCall: ToolCall): Promise<string> {
  * n'ont rien à voir avec le dossier de travail.
  */
 async function sendChatMessage(): Promise<void> {
-  const { provider, model, messages, settings, claudeSessionId } = usePinLLMStore.getState();
+  const { provider, model, messages, settings, soul } = usePinLLMStore.getState();
+  // Contrairement au mode Work, le mode Chat n'a historiquement aucun prompt
+  // système — n'en ajouter un que si soul.chat (Paramètres > Personnalité)
+  // a effectivement du contenu, pour ne rien changer par défaut.
+  const fullMessages: ChatMessage[] = soul.chat.trim()
+    ? [{ role: "system", content: soul.chat.trim() }, ...messages]
+    : messages;
   const response = await api.chatCompletion(
     provider,
     model,
-    messages,
+    fullMessages,
     [],
-    settings.temperature ?? undefined,
-    claudeSessionId ?? undefined
+    settings.temperature ?? undefined
   );
-  usePinLLMStore.getState().addMessage({ role: "assistant", content: response.content });
-  if (response.sessionId) usePinLLMStore.getState().setClaudeSessionId(response.sessionId);
+  usePinLLMStore.getState().addMessage({
+    role: "assistant",
+    content: response.content,
+    reasoning: response.reasoning,
+  });
 }
 
 /**
@@ -232,9 +255,9 @@ async function sendWorkMessage(): Promise<void> {
   const maxIterations = usePinLLMStore.getState().settings.maxToolIterations;
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const { provider, model, messages, settings, claudeSessionId } = usePinLLMStore.getState();
+    const { provider, model, messages, settings, soul } = usePinLLMStore.getState();
     const fullMessages: ChatMessage[] = [
-      { role: "system", content: buildWorkSystemPrompt(workspaceName) },
+      { role: "system", content: buildWorkSystemPrompt(workspaceName, soul.work) },
       ...messages,
     ];
 
@@ -243,16 +266,14 @@ async function sendWorkMessage(): Promise<void> {
       model,
       fullMessages,
       TOOL_SPECS,
-      settings.temperature ?? undefined,
-      claudeSessionId ?? undefined
+      settings.temperature ?? undefined
     );
-
-    if (response.sessionId) usePinLLMStore.getState().setClaudeSessionId(response.sessionId);
 
     usePinLLMStore.getState().addMessage({
       role: "assistant",
       content: response.content,
       toolCalls: response.toolCalls.length ? response.toolCalls : undefined,
+      reasoning: response.reasoning,
     });
 
     if (response.stopReason !== "tool_calls" || response.toolCalls.length === 0) {
@@ -291,5 +312,9 @@ export async function sendUserMessage(userText: string): Promise<void> {
     });
   } finally {
     usePinLLMStore.getState().setAgentRunning(false);
+    // Sauvegarde le tour complet (succès ou échec) dans l'historique des
+    // conversations — best-effort, ne doit jamais faire échouer la boucle
+    // agentique si l'écriture rate (voir recordStat, même principe).
+    void persistCurrentConversation().catch(() => {});
   }
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { api } from "@/lib/tauri";
 import { errorMessage, type AppSettings } from "@/types";
+import DangerConfirmModal from "./DangerConfirmModal";
 
 interface Props {
   settings: AppSettings;
@@ -12,12 +13,10 @@ export default function BudgetTab({ settings, onChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   async function resetStats() {
-    const confirmed = window.confirm(
-      "Effacer définitivement tout l'historique de statistiques (tokens, coûts, actions) ? Cette action est irréversible."
-    );
-    if (!confirmed) return;
+    setConfirmingReset(false);
     setBusy(true);
     setError(null);
     setDone(false);
@@ -65,10 +64,20 @@ export default function BudgetTab({ settings, onChange }: Props) {
             {error && <span style={{ color: "var(--danger)" }}> {error}</span>}
           </div>
         </div>
-        <button className="btn btn-danger btn-sm" onClick={() => void resetStats()} disabled={busy}>
+        <button className="btn btn-danger btn-sm" onClick={() => setConfirmingReset(true)} disabled={busy}>
           Réinitialiser
         </button>
       </div>
+
+      {confirmingReset && (
+        <DangerConfirmModal
+          title="Réinitialiser les statistiques ?"
+          message="Efface définitivement tout l'historique de statistiques (tokens, coûts, actions). Cette action est irréversible."
+          confirmLabel="Réinitialiser"
+          onConfirm={() => void resetStats()}
+          onCancel={() => setConfirmingReset(false)}
+        />
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ Ce qui est en place dans ce commit initial :
 - Outils agentiques de base côté Rust : `read_file`, `list_dir`, `create_file`, `edit_file` (recherche/remplacement), `execute_command`, tous sandboxés au dossier de travail sélectionné.
 - Confirmation utilisateur obligatoire (modale) avant `create_file`, `edit_file`, `execute_command`. `read_file`/`list_dir` s'exécutent automatiquement (lecture seule) mais restent journalisées.
 - Historique des écritures avec undo (restauration du contenu précédent, ou suppression si le fichier venait d'être créé). Les commandes shell ne sont pas annulables.
-- **11 fournisseurs LLM** (OpenAI, Anthropic, Google Gemini, Mistral, Groq, DeepSeek, xAI, OpenRouter, Ollama local, personnalisé compatible OpenAI, **Claude Code `claude -p`**) via un registre unique côté Rust — voir [Fournisseurs LLM](#fournisseurs-llm) plus bas. Stockage des clés via le trousseau natif de l'OS (`keyring`) — sauf Claude Code, qui n'en a pas (authentification gérée par la CLI elle-même).
+- **14 fournisseurs LLM** (OpenAI, Anthropic, Google Gemini, Mistral, Groq, DeepSeek, xAI, OpenRouter, Cohere, NVIDIA NIM, SambaNova Cloud, Hugging Face, Ollama local, personnalisé compatible OpenAI) via un registre unique côté Rust — voir [Fournisseurs LLM](#fournisseurs-llm) plus bas, dont 8 avec un vrai quota gratuit permanent documenté dans l'app. Stockage des clés via le trousseau natif de l'OS (`keyring`).
 - **Connexion OAuth** pour OpenRouter (le seul fournisseur de la liste qui expose un flux OAuth public pour l'accès API) — PKCE via un petit serveur local éphémère, sans dépendance externe.
 - Liste de modèles récupérée **en direct** depuis l'API de chaque fournisseur (jamais de liste figée dans le code, qui deviendrait fausse au premier changement de gamme des providers).
 - Interface "chat agent" avec journal d'actions en temps réel (façon Claude Code), boucle agentique multi-outils côté frontend.
@@ -54,12 +54,13 @@ PinLLM/
 │   │   ├── mockBackend.ts        # Implémentation factice pour prévisualisation navigateur
 │   │   ├── tauri.ts              # Sélection auto real/mock selon l'environnement
 │   │   ├── store.ts              # État global (zustand) : workspace, messages, journal d'actions…
+│   │   ├── conversations.ts      # Orchestration historique : ouvrir/sauvegarder/supprimer une conversation
 │   │   └── confirmationBroker.ts # Pont promesse entre la boucle agentique et la modale de confirmation
 │   ├── llm/
 │   │   ├── tools.ts               # Définition des outils (JSON Schema) exposés au LLM
 │   │   └── agentLoop.ts           # Boucle agentique : mode chat (léger) vs work (outils, confirmations, relance)
 │   └── components/                # chat, actions (journal), confirm, settings (à onglets), stats, workspace,
-│                                   # license (écran d'activation), layout
+│                                   # license (écran d'activation), history (panneau de conversations), layout
 ├── src-tauri/                   # Backend Rust — seul point d'accès au disque/réseau/processus
 │   ├── capabilities/              # Permissions Tauri v2 (ACL des plugins Tauri officiels : dialog, etc.)
 │   └── src/
@@ -71,12 +72,14 @@ PinLLM/
 │       ├── usage.rs                # Journal d'usage (tokens, coût, actions) — persisté hors workspace
 │       ├── pricing.rs              # Table de prix approximative par modèle, jamais un chiffre inventé
 │       ├── settings.rs             # Préférences persistées (settings.json), voir Paramètres
+│       ├── conversations.rs        # Historique des conversations (conversations.json), upsert par id
+│       ├── soul.rs                 # soul.md — personnalisation du prompt système, par mode
 │       ├── license.rs              # Appel API LicenseGate + vérification RSA/SHA-256 de sa signature, testée
 │       ├── commands/               # fs_tools, shell_tools, workspace_cmds, secrets, providers, stats, chat,
-│       │                           # settings_cmds, license_cmds
+│       │                           # settings_cmds, license_cmds, conversations_cmds, soul_cmds
 │       └── llm/
 │           ├── providers.rs        # Registre des fournisseurs — SOURCE UNIQUE (id, endpoint, auth, OAuth)
-│           ├── openai_compatible.rs# Client générique réutilisé par 7 des 10 fournisseurs
+│           ├── openai_compatible.rs# Client générique réutilisé par 12 des 14 fournisseurs
 │           ├── anthropic.rs        # Client dédié (format Messages API)
 │           └── gemini.rs           # Client dédié (format generateContent)
 └── .pinllm/                     # Créé à l'exécution DANS le dossier de travail choisi (pas ici) :
@@ -87,30 +90,40 @@ PinLLM/
 
 - **Sandboxing structurel** : toute commande fichier passe par `workspace::resolve_in_workspace` (Rust), qui canonicalise le chemin (résout `..` et les liens symboliques) et vérifie qu'il reste sous la racine du workspace. Ce n'est pas une simple comparaison de préfixe de chaîne.
 - **Clés API** : stockées dans le trousseau natif de l'OS, jamais en fichier clair. Le frontend ne les voit **jamais** — c'est le backend Rust qui appelle directement l'endpoint du fournisseur (fixe, codé en dur dans `llm::providers` pour les fournisseurs hébergés — seuls Ollama et le fournisseur personnalisé ont une URL modifiable, par nature) et attache la clé côté serveur. La CSP de la fenêtre (`connect-src 'self'`) bloque de toute façon tout `fetch()` sortant depuis le frontend. Une clé obtenue via OAuth (OpenRouter) est stockée exactement de la même façon qu'une clé saisie à la main.
-- **Confirmation utilisateur** : `create_file`, `edit_file`, `execute_command` affichent une modale avec le détail exact de l'action (diff / commande) avant tout appel Rust. C'est une barrière UX, complémentaire du sandboxing — pas un remplacement : le sandboxing protège même si l'utilisateur clique vite.
-- **Commandes shell** : _pas_ sandboxées structurellement (un shell peut agir en dehors du `cwd`) — la seule protection est la confirmation explicite, documentée comme telle dans l'UI plutôt que de faire une fausse promesse de sécurité.
+- **Confirmation utilisateur** : `create_file`, `edit_file`, `execute_command` affichent une modale avec le détail exact de l'action (diff / commande) avant tout appel Rust. C'est une barrière UX, complémentaire du sandboxing — pas un remplacement : le sandboxing protège même si l'utilisateur clique vite. **Exception explicite et opt-in : le "Mode automatique"** (Paramètres > Agent, `settings.autoApproveWork`) supprime entièrement cette confirmation en mode Work — choix délibéré de l'utilisateur, demandé une seconde fois via une boîte de dialogue native avant activation, et signalé en permanence dans l'UI tant qu'il est actif (bandeau dans la conversation, badge "Auto" sur le journal d'actions) — jamais un état silencieux. Le sandboxing structurel, lui, reste actif dans tous les cas : ce réglage ne fait sauter que la barrière UX, jamais la limite au dossier de travail côté backend.
+- **Commandes shell** : _pas_ sandboxées structurellement (un shell peut agir en dehors du `cwd`) — la seule protection est la confirmation explicite (ou son absence assumée en Mode automatique), documentée comme telle dans l'UI plutôt que de faire une fausse promesse de sécurité.
 - **Licence** : `chat_completion` (le seul point d'entrée réellement nécessaire, voir [Licence](#licence)) refuse tout appel sans licence valide (vérifiée en ligne auprès de LicenseGate, avec tolérance hors-ligne temporaire — voir [Licence](#licence)). Comme pour la confirmation ci-dessus, c'est une barrière côté commande Tauri, pas un DRM anti-contournement — un appel `invoke()` forgé depuis les devtools reste possible, même classe de limite qu'un contournement de la modale de confirmation.
-- **Exception explicite : Claude Code (`claude -p`)** — les deux garanties ci-dessus (sandboxing structurel, confirmation avant action) ne s'appliquent **pas** quand ce fournisseur est sélectionné en mode Work : sa CLI ne peut pas renvoyer ses tool-calls à PinLLM pour confirmation individuelle, donc Claude Code exécute lui-même lecture/écriture/commandes, borné au dossier de travail par ses propres mécanismes (`--add-dir`), pas ceux de PinLLM. Voir [Fournisseurs LLM](#fournisseurs-llm) pour le détail — c'est un choix explicite de l'utilisateur (ce fournisseur, ce mode), jamais un défaut silencieux.
 
 ## Fournisseurs LLM
 
 Le registre (`src-tauri/src/llm/providers.rs`) est la **source unique de vérité** : le frontend ne connaît aucun fournisseur en dur, il récupère la liste via la commande `list_providers`. Ajouter un fournisseur compatible OpenAI se résume à une entrée dans ce registre.
 
-| Fournisseur                                                                    | Type d'API                                                                                                                                                                                                       | Authentification                                 |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| OpenAI, Mistral, Groq, DeepSeek, xAI, OpenRouter, Ollama (local), personnalisé | Compatible OpenAI (`/chat/completions`) — un seul client Rust les sert tous                                                                                                                                      | Clé API (optionnelle pour Ollama / personnalisé) |
-| Anthropic                                                                      | Messages API                                                                                                                                                                                                     | Clé API                                          |
-| Google Gemini                                                                  | `generateContent` — API historique encore supportée, volontairement choisie plutôt que la nouvelle Interactions API de Google (2026), moins éprouvée à ce stade — voir le commentaire en tête de `llm/gemini.rs` | Clé API                                          |
-| Claude Code (`claude -p`)                                                      | Pas une API HTTP : invocation locale du binaire `claude` en mode non-interactif — voir `llm/claude_cli.rs`                                                                                                       | Aucune (gérée par la CLI elle-même)              |
+| Fournisseur                                                                                                                       | Type d'API                                                                                                                                                                                                       | Authentification                                 |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| OpenAI, Mistral, Groq, DeepSeek, xAI, OpenRouter, Cohere, NVIDIA NIM, SambaNova Cloud, Hugging Face, Ollama (local), personnalisé | Compatible OpenAI (`/chat/completions`) — un seul client Rust les sert tous                                                                                                                                      | Clé API (optionnelle pour Ollama / personnalisé) |
+| Anthropic                                                                                                                         | Messages API                                                                                                                                                                                                     | Clé API                                          |
+| Google Gemini                                                                                                                     | `generateContent` — API historique encore supportée, volontairement choisie plutôt que la nouvelle Interactions API de Google (2026), moins éprouvée à ce stade — voir le commentaire en tête de `llm/gemini.rs` | Clé API                                          |
 
-**Claude Code (`claude -p`) — modèle de confiance différent des autres fournisseurs.** Recherché explicitement avant implémentation : la CLI `-p` ne peut **pas** renvoyer ses tool-calls à PinLLM pour confirmation individuelle (cette interception n'existe que dans le SDK Agent séparé, `claude-agent-sdk`, pas exposée par la CLI). Conséquence assumée :
+**Connexion OAuth (OpenRouter uniquement).** Recherché explicitement avant implémentation : parmi tous les fournisseurs listés, **seul OpenRouter** expose un flux OAuth public destiné à des apps tierces pour obtenir un accès API (PKCE, documenté sur `openrouter.ai/docs`) — les autres sont exclusivement à clé API pour cet usage. Le flux OpenRouter renvoie directement une clé API permanente (pas de token à rafraîchir) : `oauth.rs` ouvre le navigateur système, écoute une seule redirection sur un port local éphémère (`127.0.0.1`, jamais exposé au réseau), échange le code contre la clé, puis la stocke via le même chemin que `save_api_key`. Aucune autre "connexion OAuth" n'a été ajoutée pour les autres fournisseurs précisément parce qu'ils n'en proposent pas — mieux vaut l'absence du bouton qu'un bouton qui ne fait rien de réel.
 
-- **Mode Chat** — texte seul, tous les outils explicitement refusés (`--allowedTools ""`, `--permission-mode dontAsk`) : même contrat "réponse simple" que les autres fournisseurs.
-- **Mode Work** — Claude Code exécute lui-même ses outils (lecture, écriture, commandes shell), borné au dossier de travail (`--add-dir` + `cwd`), **sans passer par la modale de confirmation PinLLM ni le sandboxing `workspace::resolve_in_workspace`** qui protègent tous les autres fournisseurs. C'est un choix explicite de l'utilisateur (pas un défaut caché) : chaque appel renvoie `stop_reason: "stop"` avec `tool_calls` vide, donc `agentLoop.ts` n'a rien à exécuter lui-même pour ce fournisseur.
-- **Continuité de session** : `--resume <session_id>` (renvoyé par la CLI à chaque appel, stocké côté frontend) plutôt que de re-sérialiser toute la conversation — seul le dernier message utilisateur est transmis, le reste du contexte vit dans la session `claude` elle-même.
-- **Modèles** : alias figés (`sonnet`/`opus`/`haiku`/`fable`, voir `claude_cli::models`) — aucune API de listage n'existe côté CLI, contrairement aux autres fournisseurs.
+### Quota gratuit — méthodologie et liens
 
-**Connexion OAuth (OpenRouter uniquement).** Recherché explicitement avant implémentation : parmi tous les fournisseurs listés, **seul OpenRouter** expose un flux OAuth public destiné à des apps tierces pour obtenir un accès API (PKCE, documenté sur `openrouter.ai/docs`) — les autres (OpenAI, Anthropic, Mistral, Google, Groq, DeepSeek, xAI) sont exclusivement à clé API pour cet usage. Le flux OpenRouter renvoie directement une clé API permanente (pas de token à rafraîchir) : `oauth.rs` ouvre le navigateur système, écoute une seule redirection sur un port local éphémère (`127.0.0.1`, jamais exposé au réseau), échange le code contre la clé, puis la stocke via le même chemin que `save_api_key`. Aucune autre "connexion OAuth" n'a été ajoutée pour les autres fournisseurs précisément parce qu'ils n'en proposent pas — mieux vaut l'absence du bouton qu'un bouton qui ne fait rien de réel.
+Chaque fournisseur peut porter un `free_tier_note` dans le registre (`ProviderDefinition::free_tier_note`) : une phrase courte, en français, décrivant un **quota gratuit permanent** — jamais un simple crédit d'essai à expiration. Affichée dans l'app (badge « quota gratuit » + note, onglet Paramètres > Fournisseurs) à côté de deux liens résolus côté Rust (`open_provider_link`, jamais une URL passée en clair par le frontend) : **Documentation** et, quand elle diffère, **Obtenir une clé**.
+
+**Critère retenu (recherché sur la documentation officielle de chaque fournisseur, pas des agrégateurs tiers — vérifié le 27/08/2026) :** un palier gratuit _ongoing_, rate-limited mais non expirant, utilisable sans carte bancaire. Un crédit d'essai qui expire après N jours ne compte pas, même généreux.
+
+| Fournisseur   | Quota gratuit                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Google Gemini | Palier gratuit permanent (Flash/Flash-Lite/Pro), sans CB — débit non publié précisément.                                            |
+| Mistral       | Mode « Experiment » par défaut sans CB, tous modèles — limites consultables dans la console.                                        |
+| Groq          | Free Plan permanent sans CB — ex. gpt-oss-120b : 30 req/min, 1000 req/jour, 200k tokens/jour.                                       |
+| OpenRouter    | Modèles `:free` sans CB — 20 req/min, 50 req/jour (1000/jour après un premier achat de 10 $, débloqué à vie).                       |
+| Cohere        | Clé « Trial » automatique sans CB, illimitée dans le temps — 20 req/min, 1000 appels/mois (usage non commercial).                   |
+| NVIDIA NIM    | Compte Developer Program gratuit (email seul, pas de CB) — 100+ modèles, ~40 req/min.                                               |
+| SambaNova     | Palier gratuit tant qu'aucune CB n'est liée — 20 req/min, 200k tokens/jour/modèle. ⚠️ doc officielle ambiguë sur la CB, à vérifier. |
+| Hugging Face  | 0,10 $ de crédits « Inference Providers » renouvelés chaque mois, sans CB — quota minime mais réel et permanent.                    |
+
+**Exclus après vérification** (au 27/08/2026, sources officielles) : **Cerebras** (carte bancaire obligatoire, 5 $ expirant en 30 jours), **Together AI** (5 $ prépayés obligatoires, aucune clé sans paiement), **DeepInfra** (carte ou prépaiement obligatoire), **Novita** (un seul modèle "time limited free", pas de palier permanent confirmé), **GitHub Models** (service entièrement fermé le 30/07/2026). **Cloudflare Workers AI** a un vrai quota gratuit (10 000 neurons/jour, sans CB) mais son endpoint compatible OpenAI n'expose pas de `GET /models` — incompatible avec le sélecteur de modèles actuel de PinLLM (`list_models`, pas de saisie manuelle), donc non intégré pour l'instant plutôt que branché à moitié cassé.
 
 ## Modes Chat / Work
 
@@ -120,6 +133,15 @@ Sélecteur dans la barre du haut, état dans `store.mode` (`src/lib/store.ts`) :
 - **Work** — la boucle agentique complète telle qu'elle existait déjà (`sendWorkMessage`) : outils fichiers/commande, confirmations, journal d'actions. Exige un workspace, comme avant.
 
 Changer de mode ne convertit pas la conversation en cours ; passer de Chat à Work affiche à nouveau le sélecteur de workspace si aucun n'est actif.
+
+## Historique des conversations
+
+Chaque conversation (Chat ou Work) est sauvegardée automatiquement après chaque tour complet — succès ou échec, pour ne jamais perdre un message à cause d'une erreur réseau/fournisseur survenue après coup (`persistCurrentConversation`, appelée depuis `agentLoop.ts::sendUserMessage` dans un `finally`). Stockage : un seul `<app_data_dir>/conversations.json` (`src-tauri/src/conversations.rs`, même schéma que `settings.rs` — écriture atomique fichier temporaire + renommage), upsert par id plutôt que ré-écriture d'un historique complet à chaque tour.
+
+- **Panneau** (`src/components/history/HistoryPanel.tsx`, icône dédiée dans la barre du haut) : liste triée par date de dernière activité, avec mode/fournisseur/dossier de travail (le cas échéant) en résumé. Cliquer une entrée charge ses messages, son fournisseur/modèle et son mode dans la vue courante — le journal d'actions repart vide (il n'est pas persisté : ce qu'il montre est un état "en cours d'exécution", pas un historique, voir `ConversationSummary` vs `Conversation` dans `conversations.rs`, la première sans le champ `messages` pour rester léger à charger).
+- **Titre** auto-généré à partir du premier message utilisateur (`deriveTitle`, `src/lib/conversations.ts`), tronqué à 60 caractères.
+- **Id et dates** : l'id est généré côté frontend (`crypto.randomUUID()`) à la toute première sauvegarde d'une conversation ; `createdAt`/`updatedAt` sont en revanche toujours assignés côté Rust (`conversations::save`), jamais confiés au frontend — `createdAt` reste inchangé sur les sauvegardes suivantes.
+- Reprendre une conversation Work d'un workspace différent de celui actuellement ouvert ne change **pas** le workspace actif (pas de changement de dossier silencieux) — seul le nom du workspace d'origine est affiché dans la liste, à titre indicatif.
 
 ## Statistiques
 
@@ -136,10 +158,20 @@ Modale à onglets (`src/components/settings/SettingsPanel.tsx`), plus lisible et
 
 - **Général** — rouvrir ou non le dernier dossier de travail au démarrage (comportement historique = toujours rouvrir, resté le défaut) ; mode par défaut au lancement (Chat/Work).
 - **Fournisseurs** — inchangé (clés API, URL de base). Le dernier fournisseur/modèle sélectionnés dans la barre du haut sont désormais mémorisés (`lastProvider`/`lastModel`) et restaurés au lancement suivant — avant, ce choix était reperdu à chaque redémarrage. C'est un état ambiant, persisté silencieusement par `TitleBar.tsx` à chaque changement (même logique que la persistance silencieuse du dernier workspace, `last_workspace.txt`), pas un réglage explicite avec bouton "Enregistrer".
-- **Agent** — plafond d'itérations d'outils du mode Work (5–50, remplace l'ancienne constante figée `MAX_TOOL_ITERATIONS = 25`) ; température optionnelle (0–2 ; Anthropic limite en réalité à 0–1 et rejette une valeur hors plage avec une erreur explicite plutôt qu'un correctif silencieux côté PinLLM) ; confirmation étendue aux lectures (`read_file`/`list_dir`) — **strictement additif** : la confirmation déjà obligatoire pour `create_file`/`edit_file`/`execute_command` ne peut pas être désactivée par un réglage (`CONFIRMATION_REQUIRED` dans `src/types/agent.ts` reste un plancher immuable).
+- **Agent** — plafond d'itérations d'outils du mode Work (5–50, remplace l'ancienne constante figée `MAX_TOOL_ITERATIONS = 25`) ; température optionnelle (0–2 ; Anthropic limite en réalité à 0–1 et rejette une valeur hors plage avec une erreur explicite plutôt qu'un correctif silencieux côté PinLLM) ; confirmation étendue aux lectures (`read_file`/`list_dir`) — additive par rapport à la confirmation déjà obligatoire pour `create_file`/`edit_file`/`execute_command` (`CONFIRMATION_REQUIRED` dans `src/types/agent.ts`), sauf activation du réglage suivant ; **Mode automatique** — opt-in explicite (confirmation native à l'activation), supprime toute confirmation en mode Work, y compris la confirmation étendue aux lectures ci-dessus — seul réglage qui peut lever `CONFIRMATION_REQUIRED`, voir [Modèle de sécurité](#modèle-de-sécurité-rappel).
+- **Personnalité** — voir [`soul.md`](#soulmd-personnalisation-du-prompt-système) ci-dessous.
 - **Statistiques & budget** — seuil d'alerte de dépense mensuelle (bandeau dans le panneau Statistiques) ; réinitialisation complète de l'historique d'usage (`reset_usage_stats`, irréversible).
 - **Licence** — voir [Licence](#licence).
 - **Confidentialité** — le rappel de sécurité (stockage des clés) déplacé ici, plus un effacement groupé de toutes les clés API, et le numéro de version de l'appli.
+
+## `soul.md` — personnalisation du prompt système
+
+Fichier markdown unique, humainement éditable (dans l'esprit d'un `CLAUDE.md`/`AGENTS.md`), stocké dans `<app_data_dir>/soul.md` — **global**, pas lié à un workspace : le mode Chat n'a justement pas besoin d'en sélectionner un. Éditable soit directement dans Paramètres > Personnalité (deux zones de texte, un bouton "Enregistrer" propre à cet onglet — pas branché sur le reste des réglages), soit à la main dans un éditeur de texte.
+
+- **Deux sections**, délimitées par des titres H2 exacts `## Chat` et `## Work` (`src-tauri/src/soul.rs`) ; tout le reste du fichier (titre, intro, sections inconnues) est ignoré à la lecture — c'est de la place pour l'utilisateur, pas du contenu injecté.
+- **Chat** : le mode Chat n'a **aucun** prompt système par défaut — si cette section a du contenu, elle en devient un (`sendChatMessage`, `src/llm/agentLoop.ts`). Vide : comportement historique inchangé.
+- **Work** : ajouté **après** le prompt système existant du mode Work (sandboxing, confirmation obligatoire), jamais à sa place — ces règles ne sont pas négociables via ce fichier, quoi que l'utilisateur y écrive (`buildWorkSystemPrompt`).
+- Entièrement géré côté frontend (`agentLoop.ts` construit le message système, comme il le faisait déjà pour le mode Work) — le backend Rust ne fait que lire/écrire le fichier (`get_soul`/`save_soul`), il ne connaît pas la notion de "mode" ou de "prompt système".
 
 ## Licence
 

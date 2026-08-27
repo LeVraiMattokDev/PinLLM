@@ -118,6 +118,11 @@ pub async fn chat_completion(
     let message = &choice["message"];
 
     let content = message["content"].as_str().map(|s| s.to_string());
+    // Convention introduite par DeepSeek-R1 (`reasoning_content`), reprise
+    // telle quelle par plusieurs fournisseurs compatibles OpenAI pour leurs
+    // modèles "reasoning" (ex. Groq) — jamais mélangé à `content` par ces
+    // API elles-mêmes, contrairement à Gemini (voir `llm/gemini.rs`).
+    let reasoning = message["reasoning_content"].as_str().map(|s| s.to_string());
 
     let mut tool_calls = Vec::new();
     if let Some(arr) = message["tool_calls"].as_array() {
@@ -127,7 +132,7 @@ pub async fn chat_completion(
             let raw_args = tc["function"]["arguments"].as_str().unwrap_or("{}");
             let arguments =
                 serde_json::from_str(raw_args).unwrap_or_else(|_| serde_json::json!({ "_raw": raw_args }));
-            tool_calls.push(ToolCall { id, name, arguments });
+            tool_calls.push(ToolCall { id, name, arguments, thought_signature: None });
         }
     }
 
@@ -145,7 +150,7 @@ pub async fn chat_completion(
         output_tokens: u["completion_tokens"].as_u64().unwrap_or(0) as u32,
     });
 
-    Ok(ChatResponse { content, tool_calls, stop_reason, usage, session_id: None })
+    Ok(ChatResponse { content, tool_calls, stop_reason, usage, reasoning })
 }
 
 pub async fn list_models(

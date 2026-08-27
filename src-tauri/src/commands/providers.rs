@@ -21,6 +21,13 @@ pub struct ProviderInfo {
     pub api_key_required: bool,
     pub oauth_available: bool,
     pub docs_url: String,
+    /// La commande `open_provider_link` résout l'URL réelle côté Rust depuis
+    /// le registre (jamais transmise en clair au frontend) — ce booléen dit
+    /// juste si un bouton "Obtenir une clé" distinct de "Documentation" a un
+    /// sens pour ce fournisseur.
+    pub has_signup_url: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free_tier_note: Option<String>,
 }
 
 fn resolve_base_url(
@@ -47,6 +54,8 @@ fn to_info(
         api_key_required: def.api_key_required,
         oauth_available: def.oauth.is_some(),
         docs_url: def.docs_url.to_string(),
+        has_signup_url: def.signup_url.is_some(),
+        free_tier_note: def.free_tier_note.map(str::to_string),
     }
 }
 
@@ -104,4 +113,31 @@ pub async fn connect_provider_oauth(state: State<'_, AppState>, provider: String
         .ok_or_else(|| AppError::Validation(format!("'{}' ne propose pas de connexion OAuth", def.name)))?;
     let key = oauth::run_pkce_flow(&state.http_client, &oauth_config).await?;
     save_api_key(provider, key)
+}
+
+/// Distingue la doc générale de la page d'inscription/clé API — `Signup`
+/// retombe sur `docs_url` si le fournisseur n'a pas de `signup_url` dédiée.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderLinkKind {
+    Docs,
+    Signup,
+}
+
+/// Ouvre le navigateur système sur la documentation ou la page d'inscription
+/// d'un fournisseur. L'URL est toujours résolue depuis le registre statique
+/// côté Rust à partir du seul `provider` reçu — le frontend ne peut donc
+/// jamais faire ouvrir une URL arbitraire via cette commande.
+#[tauri::command]
+pub fn open_provider_link(provider: String, link: ProviderLinkKind) -> AppResult<()> {
+    let def = providers::find(&provider)?;
+    let url = match link {
+        ProviderLinkKind::Signup => def.signup_url.unwrap_or(def.docs_url),
+        ProviderLinkKind::Docs => def.docs_url,
+    };
+    if url.is_empty() {
+        return Err(AppError::Validation(format!("aucun lien disponible pour '{}'", def.name)));
+    }
+    open::that(url)?;
+    Ok(())
 }

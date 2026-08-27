@@ -9,6 +9,7 @@ import ActionLog from "@/components/actions/ActionLog";
 import ConfirmDialog from "@/components/confirm/ConfirmDialog";
 import SettingsPanel from "@/components/settings/SettingsPanel";
 import StatsPanel from "@/components/stats/StatsPanel";
+import HistoryPanel from "@/components/history/HistoryPanel";
 import LicenseGate from "@/components/license/LicenseGate";
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
   const setModel = usePinLLMStore((s) => s.setModel);
   const setMode = usePinLLMStore((s) => s.setMode);
   const setSettings = usePinLLMStore((s) => s.setSettings);
+  const setSoul = usePinLLMStore((s) => s.setSoul);
   const mode = usePinLLMStore((s) => s.mode);
 
   const license = usePinLLMStore((s) => s.license);
@@ -34,6 +36,7 @@ export default function App() {
       .getLicenseStatus()
       .then(setLicense)
       .finally(() => setLicenseLoading(false));
+    void api.getSoul().then(setSoul);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ne doit se déclencher qu'au montage
   }, []);
 
@@ -107,6 +110,7 @@ export default function App() {
       <ConfirmDialog />
       <SettingsPanel />
       <StatsPanel />
+      <HistoryPanel />
     </div>
   );
 }

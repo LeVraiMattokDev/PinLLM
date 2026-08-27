@@ -10,6 +10,14 @@ export interface AppSettings {
   maxToolIterations: number;
   temperature: number | null;
   confirmReads: boolean;
+  /**
+   * Mode automatique du mode Work : quand actif, aucune action (lecture,
+   * écriture, commande shell) ne demande confirmation — voir
+   * `needsConfirmation` dans agentLoop.ts et le commentaire côté Rust
+   * (settings.rs). Défaut `false` : la confirmation reste obligatoire tant
+   * que l'utilisateur n'a pas explicitement activé ce réglage.
+   */
+  autoApproveWork: boolean;
   monthlyBudgetUsd: number | null;
 }
 
@@ -27,5 +35,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   maxToolIterations: 25,
   temperature: null,
   confirmReads: false,
+  autoApproveWork: false,
   monthlyBudgetUsd: null,
 };

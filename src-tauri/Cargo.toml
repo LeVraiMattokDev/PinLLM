@@ -19,7 +19,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["fs", "process", "time"] }
-keyring = "3"
 thiserror = "2"
 dunce = "1"
 sha2 = "0.10"
@@ -34,8 +33,24 @@ time = "0.3"
 [dev-dependencies]
 tempfile = "3"
 
+# `keyring` v3 ships with ZERO default features — a platform credential-store
+# backend must be picked explicitly per target, or Entry::new()/set_password()
+# silently no-op instead of touching the real OS keychain (this is exactly
+# what happened before this was added: keys "saved" successfully in the UI
+# but were never actually persisted anywhere, so every provider looked
+# unconfigured on the very next read — see commands/secrets.rs).
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
 [profile.release]
 panic = "abort"
 codegen-units = 1
 lto = true
 opt-level = "s"
+strip = true

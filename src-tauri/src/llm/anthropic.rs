@@ -131,6 +131,7 @@ pub async fn chat_completion(
     }
 
     let mut content = String::new();
+    let mut reasoning = String::new();
     let mut tool_calls = Vec::new();
     if let Some(blocks) = payload["content"].as_array() {
         for block in blocks {
@@ -140,11 +141,24 @@ pub async fn chat_completion(
                         content.push_str(t);
                     }
                 }
+                // "Extended thinking" (Claude 3.7+/4+) : bloc distinct du texte
+                // final, jamais mélangé à `content` — voir le même principe
+                // pour `part.thought` côté Gemini. Le champ `signature` qui
+                // accompagne ce bloc n'est utile que pour renvoyer le bloc de
+                // pensée tel quel au tour suivant ; comme `content` (jamais
+                // `reasoning`) est ce qui repart dans l'historique (voir
+                // agentLoop.ts), il n'y a rien à conserver ici.
+                Some("thinking") => {
+                    if let Some(t) = block["thinking"].as_str() {
+                        reasoning.push_str(t);
+                    }
+                }
                 Some("tool_use") => {
                     tool_calls.push(ToolCall {
                         id: block["id"].as_str().unwrap_or_default().to_string(),
                         name: block["name"].as_str().unwrap_or_default().to_string(),
                         arguments: block["input"].clone(),
+                        thought_signature: None,
                     });
                 }
                 _ => {}
@@ -170,7 +184,7 @@ pub async fn chat_completion(
         tool_calls,
         stop_reason,
         usage,
-        session_id: None,
+        reasoning: if reasoning.is_empty() { None } else { Some(reasoning) },
     })
 }
 
