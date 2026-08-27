@@ -169,28 +169,31 @@ export default function TitleBar() {
       </select>
 
       <button
-        className="icon-btn"
+        className="icon-btn icon-btn-labeled"
         onClick={() => setHistoryOpen(true)}
         title={pendingConfirmation ? "Une confirmation est en attente" : "Historique des conversations"}
         disabled={!!pendingConfirmation}
       >
-        <IconHistory />
+        <IconHistory width={15} height={15} />
+        Historique
       </button>
       <button
-        className="icon-btn"
+        className="icon-btn icon-btn-labeled"
         onClick={() => setStatsOpen(true)}
         title={pendingConfirmation ? "Une confirmation est en attente" : "Statistiques"}
         disabled={!!pendingConfirmation}
       >
-        <IconStats />
+        <IconStats width={15} height={15} />
+        Stats
       </button>
       <button
-        className="icon-btn"
+        className="icon-btn icon-btn-labeled"
         onClick={() => setSettingsOpen(true)}
         title={pendingConfirmation ? "Une confirmation est en attente" : "Paramètres"}
         disabled={!!pendingConfirmation}
       >
-        <IconSettings />
+        <IconSettings width={15} height={15} />
+        Paramètres
       </button>
     </div>
   );

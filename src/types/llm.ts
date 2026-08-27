@@ -35,6 +35,14 @@ export interface ChatMessage {
    * du raisonnement au tour suivant, volontairement.
    */
   reasoning?: string;
+  /**
+   * Ce message représente une erreur (échec d'appel LLM, ex. réseau/quota/
+   * clé invalide) plutôt qu'une vraie réponse du modèle — purement frontend,
+   * comme `reasoning`, jamais lu ni réinjecté côté Rust. Change juste le
+   * rendu (MessageBubble.tsx) pour un bloc copiable plutôt qu'une bulle de
+   * conversation normale.
+   */
+  isError?: boolean;
 }
 
 export interface ToolSpec {

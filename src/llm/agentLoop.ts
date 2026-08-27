@@ -309,6 +309,7 @@ export async function sendUserMessage(userText: string): Promise<void> {
     usePinLLMStore.getState().addMessage({
       role: "assistant",
       content: `Erreur de communication avec le LLM : ${errorMessage(e)}`,
+      isError: true,
     });
   } finally {
     usePinLLMStore.getState().setAgentRunning(false);

@@ -1,5 +1,6 @@
 import type { ActionLogEntry } from "@/types";
 import { formatTime } from "@/lib/format";
+import CopyableError from "@/components/common/CopyableError";
 
 const STATUS_LABEL: Record<ActionLogEntry["status"], string> = {
   "pending-confirmation": "en attente de confirmation",
@@ -21,7 +22,11 @@ export default function ActionLogEntryView({ entry }: { entry: ActionLogEntry })
         <span className="message-meta">{formatTime(entry.timestampMs)}</span>
       </summary>
       <div className="detail">
-        {entry.error ? `Erreur : ${entry.error}` : entry.detail || STATUS_LABEL[entry.status]}
+        {entry.error ? (
+          <CopyableError message={entry.error} context={`Action: ${entry.kind} · ${entry.summary}`} />
+        ) : (
+          entry.detail || STATUS_LABEL[entry.status]
+        )}
       </div>
     </details>
   );
