@@ -1,18 +1,22 @@
 import { useRef, useState } from "react";
 
 import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
-import { sendUserMessage } from "@/llm/agentLoop";
+import { sendUserMessage, stopAgent } from "@/llm/agentLoop";
 
 export default function ChatInput() {
   const [value, setValue] = useState("");
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
   const mode = usePinLLMStore((s) => s.mode);
   const hasWorkspace = usePinLLMStore((s) => !!s.workspace);
+  const model = usePinLLMStore((s) => s.model);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const providerReady = useCurrentProviderReady();
   const needsWorkspace = mode === "work" && !hasWorkspace;
-  const disabled = agentRunning || needsWorkspace || !providerReady;
+  // `!model` : un fournisseur dont le listing de modèles a échoué laissait
+  // `model` vide tout en gardant l'envoi actif — un message partait alors
+  // avec `"model": ""`, échouant côté fournisseur avec une erreur opaque.
+  const disabled = agentRunning || needsWorkspace || !providerReady || !model;
 
   async function submit() {
     const text = value.trim();
@@ -32,9 +36,11 @@ export default function ChatInput() {
             ? "Choisis d'abord un dossier de travail (mode Work)…"
             : !providerReady
               ? "Ajoute ta clé API du fournisseur choisi dans Paramètres > Fournisseurs pour commencer…"
-              : mode === "chat"
-                ? "Pose une question…"
-                : "Demande quelque chose à l'agent…"
+              : !model
+                ? "Choisis ou tape un modèle en haut à droite pour commencer…"
+                : mode === "chat"
+                  ? "Pose une question…"
+                  : "Demande quelque chose à l'agent…"
         }
         value={value}
         disabled={disabled}
@@ -46,9 +52,23 @@ export default function ChatInput() {
           }
         }}
       />
-      <button className="btn btn-primary" onClick={() => void submit()} disabled={disabled || !value.trim()}>
-        Envoyer
-      </button>
+      {agentRunning ? (
+        <button
+          className="btn btn-danger"
+          onClick={stopAgent}
+          title="Arrêter l'agent dès le prochain point de contrôle (pas immédiat — la requête en cours va à son terme)"
+        >
+          Arrêter
+        </button>
+      ) : (
+        <button
+          className="btn btn-primary"
+          onClick={() => void submit()}
+          disabled={disabled || !value.trim()}
+        >
+          Envoyer
+        </button>
+      )}
     </div>
   );
 }

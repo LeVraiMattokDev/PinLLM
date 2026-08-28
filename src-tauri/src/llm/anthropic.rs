@@ -10,7 +10,15 @@ use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
 use super::{read_json_body, truncate_body_for_error, ModelInfo};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const DEFAULT_MAX_TOKENS: u32 = 4096;
+// `max_tokens` est obligatoire côté API Messages (contrairement à OpenAI/
+// Gemini, qui ont un défaut raisonnable si le champ est omis) — 4096 coupait
+// silencieusement une réponse en cours de phrase sur une tâche un peu
+// longue, bien en dessous de ce que la gamme Claude actuelle supporte. Reste
+// une valeur fixe plutôt qu'un réglage par modèle (aucune autre partie du
+// code ne connaît les capacités précises d'un modèle donné) : `stop_reason:
+// "length"` est de toute façon maintenant surfacé côté frontend
+// (agentLoop.ts) si jamais cette limite est atteinte.
+const DEFAULT_MAX_TOKENS: u32 = 8192;
 
 /// Anthropic sépare le system prompt des messages, et représente les tool
 /// calls/résultats comme des content blocks plutôt que des champs dédiés.
@@ -19,7 +27,10 @@ fn build_system_and_messages(messages: &[ChatMessage]) -> (Option<String>, Vec<s
     let mut system_parts = Vec::new();
     let mut out = Vec::new();
 
-    for m in messages {
+    // `isError` (voir ChatMessage) marque un message d'erreur affiché dans
+    // l'UI (CopyableError.tsx), jamais une vraie réponse du modèle — le
+    // renvoyer au tour suivant le ferait passer pour ce qu'il n'est pas.
+    for m in messages.iter().filter(|m| m.is_error != Some(true)) {
         match m.role {
             Role::System => {
                 if let Some(c) = &m.content {
@@ -188,38 +199,70 @@ pub async fn chat_completion(
     })
 }
 
+/// `last_id`/`after_id` viennent de l'API elle-même (pas d'entrée
+/// utilisateur), mais on encode quand même par prudence plutôt que de faire
+/// confiance à leur contenu dans une chaîne de requête construite à la main.
+fn percent_encode_query_value(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// L'API `/v1/models` d'Anthropic est paginée (`has_more` + `last_id`/
+/// `after_id`, page par défaut limitée) — s'arrêter à la première page
+/// laissait le sélecteur de modèle silencieusement incomplet dès que le
+/// catalogue dépasse une page. `limit=1000` (le maximum documenté) réduit
+/// déjà le nombre de tours à un seul dans l'immense majorité des cas, mais
+/// la boucle suit quand même `has_more` pour rester correcte si Anthropic
+/// enrichit encore son catalogue à l'avenir.
 pub async fn list_models(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
 ) -> AppResult<Vec<ModelInfo>> {
-    let url = format!("{}/v1/models", base_url.trim_end_matches('/'));
-    let resp = client
-        .get(url)
-        .header("x-api-key", api_key)
-        .header("anthropic-version", ANTHROPIC_VERSION)
-        .send()
-        .await?;
+    let mut models = Vec::new();
+    let mut after_id: Option<String> = None;
 
-    let status = resp.status();
-    let (payload, raw_text) = read_json_body(resp).await?;
-    if !status.is_success() {
-        let msg = payload["error"]["message"]
-            .as_str()
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| truncate_body_for_error(&raw_text));
-        return Err(AppError::ProviderResponse(format!("Anthropic ({}): {}", status, msg)));
-    }
+    loop {
+        let mut url = format!("{}/v1/models?limit=1000", base_url.trim_end_matches('/'));
+        if let Some(id) = &after_id {
+            url.push_str(&format!("&after_id={}", percent_encode_query_value(id)));
+        }
+        let resp = client
+            .get(url)
+            .header("x-api-key", api_key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .send()
+            .await?;
 
-    let models = payload["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
+        let status = resp.status();
+        let (payload, raw_text) = read_json_body(resp).await?;
+        if !status.is_success() {
+            let msg = payload["error"]["message"]
+                .as_str()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| truncate_body_for_error(&raw_text));
+            return Err(AppError::ProviderResponse(format!("Anthropic ({}): {}", status, msg)));
+        }
+
+        models.extend(payload["data"].as_array().into_iter().flatten().filter_map(|m| {
             let id = m["id"].as_str()?.to_string();
             let label = m["display_name"].as_str().unwrap_or(&id).to_string();
             Some(ModelInfo { id, label })
-        })
-        .collect();
+        }));
+
+        let has_more = payload["has_more"].as_bool().unwrap_or(false);
+        let last_id = payload["last_id"].as_str().map(|s| s.to_string());
+        match (has_more, last_id) {
+            (true, Some(id)) => after_id = Some(id),
+            _ => break,
+        }
+    }
+
     Ok(models)
 }

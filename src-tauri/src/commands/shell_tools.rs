@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::history::{self, HistoryAction};
 use crate::state::AppState;
 
-use super::require_workspace;
+use super::{require_license, require_workspace};
 
 const MAX_OUTPUT_BYTES: usize = 200 * 1024;
 const TIMEOUT_SECS: u64 = 120;
@@ -23,7 +23,10 @@ pub struct CommandResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     pub truncated: bool,
-    pub history_id: String,
+    /// `None` si l'écriture du journal a échoué — la commande a bien été
+    /// exécutée (voir le commentaire équivalent sur `fs_tools::record_write`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<String>,
 }
 
 fn truncate(s: String) -> (String, bool) {
@@ -47,6 +50,10 @@ fn truncate(s: String) -> (String, bool) {
 /// fonction. C'est documenté clairement dans le README et dans l'UI.
 #[tauri::command]
 pub async fn execute_command(state: State<'_, AppState>, command: String) -> AppResult<CommandResult> {
+    // `create_file`/`edit_file` appliquent déjà ce contrôle (voir fs_tools.rs)
+    // — execute_command, l'outil le plus puissant des trois, ne l'appliquait
+    // pas, malgré ce que prétendait le commentaire sur `require_license`.
+    require_license(&state)?;
     let root = require_workspace(&state)?;
 
     let mut cmd = if cfg!(target_os = "windows") {
@@ -75,11 +82,19 @@ pub async fn execute_command(state: State<'_, AppState>, command: String) -> App
     let (stderr, stderr_truncated) = truncate(String::from_utf8_lossy(&output.stderr).to_string());
     let exit_code = output.status.code();
 
-    let entry = history::append(
+    // Ne fait jamais échouer la commande elle-même : elle a déjà été
+    // exécutée. Voir le commentaire équivalent sur fs_tools::record_write.
+    let history_id = match history::append(
         &root,
         HistoryAction::ExecuteCommand { command: command.clone(), exit_code },
         state.next_id(),
-    )?;
+    ) {
+        Ok(entry) => Some(entry.id),
+        Err(e) => {
+            eprintln!("PinLLM: échec de l'écriture dans l'historique d'annulation (non bloquant) : {e}");
+            None
+        }
+    };
 
     Ok(CommandResult {
         command,
@@ -87,6 +102,6 @@ pub async fn execute_command(state: State<'_, AppState>, command: String) -> App
         stderr,
         exit_code,
         truncated: stdout_truncated || stderr_truncated,
-        history_id: entry.id,
+        history_id,
     })
 }

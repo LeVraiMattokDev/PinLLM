@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { useClipboardCopy } from "@/lib/useClipboardCopy";
 
 interface Props {
   message: string;
@@ -16,19 +15,8 @@ interface Props {
  * apparaître.
  */
 export default function CopyableError({ message, context }: Props) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    const text = context ? `${context}\n${message}` : message;
-    try {
-      await writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Le presse-papiers peut échouer (permissions OS) — le texte reste
-      // visible et sélectionnable à la main dans le bloc ci-dessous.
-    }
-  }
+  const [copied, copy] = useClipboardCopy();
+  const text = context ? `${context}\n${message}` : message;
 
   return (
     <div className="error-block">
@@ -37,7 +25,7 @@ export default function CopyableError({ message, context }: Props) {
         Bêta privée — copie ce message et envoie-le à l'équipe de développement.
       </div>
       <pre className="error-block-body">{message}</pre>
-      <button type="button" className="btn btn-sm" onClick={() => void copy()}>
+      <button type="button" className="btn btn-sm" onClick={() => copy(text)}>
         {copied ? "Copié !" : "Copier"}
       </button>
     </div>

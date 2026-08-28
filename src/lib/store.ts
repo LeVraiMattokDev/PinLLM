@@ -33,6 +33,15 @@ interface PinLLMState {
   messages: ChatMessage[];
   actionLog: ActionLogEntry[];
   agentRunning: boolean;
+  /**
+   * Demande d'arrêt posée par l'utilisateur (bouton "Arrêter") pendant que
+   * `agentRunning` est vrai. Vérifié par agentLoop.ts entre chaque itération
+   * de la boucle d'outils et avant chaque appel d'outil — jamais en cours de
+   * requête HTTP elle-même (pas d'annulation réseau réelle, voir le
+   * commentaire sur le timeout dans state.rs côté Rust). Remis à `false` à
+   * chaque nouveau message envoyé (voir `setAgentRunning`).
+   */
+  stopRequested: boolean;
   /** `null` = conversation pas encore sauvegardée (aucun message envoyé depuis "Nouvelle conversation"). */
   conversationId: string | null;
 
@@ -74,6 +83,7 @@ interface PinLLMState {
   setActionLog: (entries: ActionLogEntry[]) => void;
 
   setAgentRunning: (running: boolean) => void;
+  requestStop: () => void;
   setPendingConfirmation: (pc: PendingConfirmation | null) => void;
 
   setSettingsOpen: (open: boolean) => void;
@@ -105,6 +115,7 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   messages: [],
   actionLog: [],
   agentRunning: false,
+  stopRequested: false,
   conversationId: null,
 
   pendingConfirmation: null,
@@ -149,7 +160,11 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
     })),
   setActionLog: (entries) => set({ actionLog: entries }),
 
-  setAgentRunning: (running) => set({ agentRunning: running }),
+  // Repart toujours de `stopRequested: false` au lancement d'un nouveau tour
+  // — sinon une demande d'arrêt jamais consommée (ex. posée juste après la
+  // fin du tour précédent) tuerait silencieusement le suivant.
+  setAgentRunning: (running) => set({ agentRunning: running, ...(running ? { stopRequested: false } : {}) }),
+  requestStop: () => set({ stopRequested: true }),
   // Ferme Paramètres/Statistiques/Historique dès qu'une confirmation devient
   // en attente : ces modales partagent le même z-index (voir global.css),
   // donc un panneau déjà ouvert cacherait sinon la confirmation derrière lui

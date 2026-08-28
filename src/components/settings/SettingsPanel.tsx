@@ -10,6 +10,7 @@ import PersonalityTab from "./PersonalityTab";
 import BudgetTab from "./BudgetTab";
 import LicenseTab from "./LicenseTab";
 import PrivacyTab from "./PrivacyTab";
+import DangerConfirmModal from "./DangerConfirmModal";
 
 type TabId = "general" | "providers" | "agent" | "personality" | "budget" | "license" | "privacy";
 
@@ -41,6 +42,8 @@ export default function SettingsPanel() {
   const [draft, setDraft] = useState<AppSettings>(storedSettings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [personalityDirty, setPersonalityDirty] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
 
   // Re-seed le brouillon à l'ouverture — ajusté pendant le rendu plutôt que
   // dans un effect (voir la doc React "adjusting state when a prop changes")
@@ -52,6 +55,7 @@ export default function SettingsPanel() {
       setDraft(storedSettings);
       setTab("general");
       setSaveError(null);
+      setConfirmingClose(false);
     }
   }
 
@@ -80,6 +84,20 @@ export default function SettingsPanel() {
   // n'écrase silencieusement un changement ambiant survenu entre-temps.
   const dirty =
     JSON.stringify(withoutAmbientFields(draft)) !== JSON.stringify(withoutAmbientFields(storedSettings));
+  const anyDirty = dirty || personalityDirty;
+
+  // Overlay et "Fermer" passent tous deux par ici : avec des modifications
+  // non enregistrées (brouillon général OU personnalité — deux sauvegardes
+  // indépendantes, voir plus haut), on demande confirmation avant de tout
+  // abandonner plutôt que de fermer silencieusement (retour utilisateur :
+  // un clic légèrement à côté de la modale perdait le travail sans prévenir).
+  function requestClose() {
+    if (anyDirty) {
+      setConfirmingClose(true);
+    } else {
+      setOpen(false);
+    }
+  }
 
   async function save() {
     setSaving(true);
@@ -100,7 +118,7 @@ export default function SettingsPanel() {
   }
 
   return (
-    <div className="modal-overlay" onClick={() => setOpen(false)}>
+    <div className="modal-overlay" onClick={requestClose}>
       <div className="modal modal-xl" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>Paramètres</h3>
@@ -129,7 +147,7 @@ export default function SettingsPanel() {
             </div>
             {tab === "agent" && <AgentTab settings={draft} onChange={patchDraft} />}
             <div style={{ display: tab === "personality" ? "block" : "none" }}>
-              <PersonalityTab />
+              <PersonalityTab onDirtyChange={setPersonalityDirty} />
             </div>
             {tab === "budget" && <BudgetTab settings={draft} onChange={patchDraft} />}
             {tab === "license" && <LicenseTab />}
@@ -140,7 +158,7 @@ export default function SettingsPanel() {
           {saveError && (
             <span style={{ color: "var(--danger)", fontSize: 12.5, marginRight: "auto" }}>{saveError}</span>
           )}
-          <button className="btn btn-ghost" onClick={() => setOpen(false)}>
+          <button className="btn btn-ghost" onClick={requestClose}>
             Fermer
           </button>
           <button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>
@@ -148,6 +166,19 @@ export default function SettingsPanel() {
           </button>
         </div>
       </div>
+
+      {confirmingClose && (
+        <DangerConfirmModal
+          title="Fermer sans enregistrer ?"
+          message="Des modifications ne sont pas enregistrées — elles seront perdues."
+          confirmLabel="Fermer sans enregistrer"
+          onConfirm={() => {
+            setConfirmingClose(false);
+            setOpen(false);
+          }}
+          onCancel={() => setConfirmingClose(false)}
+        />
+      )}
     </div>
   );
 }

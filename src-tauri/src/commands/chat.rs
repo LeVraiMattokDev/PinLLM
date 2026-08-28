@@ -40,6 +40,6 @@ pub async fn chat_completion(
         llm::dispatch(&state.http_client, &provider, &base_url, &model, &messages, &tools, temperature)
             .await?;
     // L'échec d'écriture des stats ne doit jamais faire échouer la réponse au LLM.
-    let _ = usage::record_model_usage(&app, &provider, &model, response.usage.as_ref());
+    let _ = usage::record_model_usage(&app, &state.usage_lock, &provider, &model, response.usage.as_ref());
     Ok(response)
 }

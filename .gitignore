@@ -38,9 +38,12 @@ src-tauri/gen/schemas
 /vite.config.js
 /vite.config.d.ts
 
-# per-workspace agent config created at runtime (see README) — never commit a user's own workspace state
-.pinllm/history.json
-.pinllm/config.json
+# per-workspace agent config created at runtime (see README) — never commit a user's own workspace state.
+# Unanchored (no leading /) and matching the whole directory rather than the
+# two files inside it individually — a pattern like ".pinllm/history.json"
+# only matches at the repo root; this also catches a .pinllm/ created in any
+# subdirectory (ex. testing PinLLM against a nested workspace).
+**/.pinllm/
 
 # Claude Code local tooling/session state — not app source
 .claude/

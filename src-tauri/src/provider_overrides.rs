@@ -1,8 +1,7 @@
 //! Surcharges utilisateur pour les fournisseurs à URL configurable (Ollama
-//! local, fournisseur personnalisé). Ce ne sont pas des secrets — juste une
-//! URL et un nom éventuel — donc stockées en clair dans un fichier JSON du
-//! dossier de données de l'appli, séparément du trousseau OS qui lui ne
-//! contient que les clés API.
+//! local, fournisseur personnalisé). Ce n'est pas un secret — juste une URL —
+//! donc stockée en clair dans un fichier JSON du dossier de données de
+//! l'appli, séparément du trousseau OS qui lui ne contient que les clés API.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,8 +16,6 @@ use crate::error::{AppError, AppResult};
 pub struct ProviderOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
 }
 
 fn overrides_path(app: &AppHandle) -> AppResult<PathBuf> {

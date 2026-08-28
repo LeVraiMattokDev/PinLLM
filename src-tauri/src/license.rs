@@ -79,6 +79,20 @@ impl LicenseCheckResult {
     }
 }
 
+/// Encodage RFC 3986 minimal (caractères "unreserved" = ALPHA/DIGIT/`-._~`
+/// laissés tels quels, tout le reste en `%XX`) — suffisant pour un segment de
+/// chemin d'URL, pas de dépendance ajoutée pour un besoin aussi ciblé.
+fn percent_encode_path_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 fn public_key() -> AppResult<RsaPublicKey> {
     RsaPublicKey::from_public_key_pem(LICENSEGATE_PUBLIC_KEY_PEM)
         .map_err(|e| AppError::LicenseInvalid(format!("clé publique LicenseGate invalide : {e}")))
@@ -96,8 +110,14 @@ fn verify_challenge_signature(challenge: &str, signed_base64: &str, pub_key: &Rs
 /// (période de grâce hors-ligne) ou non (première activation).
 pub async fn verify_online(client: &reqwest::Client, license_key: &str) -> AppResult<LicenseCheckResult> {
     let challenge = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000).to_string();
+    // Sans encodage, une clé contenant '/', '?' ou '#' change silencieusement
+    // le chemin de la requête (pas un SSRF — l'hôte ne peut pas changer —
+    // mais un échec confus). Encode aussi le segment de chemin lui-même dans
+    // les messages d'erreur réseau (`reqwest::Error::Display` inclut l'URL) :
+    // plus la clé brute en clair si jamais une erreur réseau remonte jusqu'à l'UI.
+    let encoded_key = percent_encode_path_segment(license_key);
     let url = format!(
-        "{LICENSEGATE_BASE_URL}/license/{LICENSEGATE_USER_ID}/{license_key}/verify?challenge={challenge}"
+        "{LICENSEGATE_BASE_URL}/license/{LICENSEGATE_USER_ID}/{encoded_key}/verify?challenge={challenge}"
     );
 
     let resp = client.get(url).timeout(REQUEST_TIMEOUT).send().await?;
@@ -136,6 +156,13 @@ pub async fn verify_online(client: &reqwest::Client, license_key: &str) -> AppRe
 mod tests {
     use super::*;
     use rsa::RsaPrivateKey;
+
+    #[test]
+    fn percent_encodes_unsafe_path_characters() {
+        assert_eq!(percent_encode_path_segment("abc-123_XYZ.~"), "abc-123_XYZ.~");
+        assert_eq!(percent_encode_path_segment("a/b?c#d"), "a%2Fb%3Fc%23d");
+        assert_eq!(percent_encode_path_segment("a b"), "a%20b");
+    }
 
     #[test]
     fn verifies_a_correctly_signed_challenge() {

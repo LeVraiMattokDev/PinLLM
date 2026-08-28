@@ -81,21 +81,35 @@ pub fn list_dir(state: State<'_, AppState>, path: Option<String>) -> AppResult<V
 pub struct WriteResult {
     pub path: String,
     pub created: bool,
-    pub history_id: String,
+    /// `None` si l'écriture du journal d'annulation a échoué — le fichier a
+    /// bien été écrit sur le disque (voir `record_write`), mais aucune
+    /// entrée d'historique n'existe pour permettre de l'annuler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<String>,
 }
 
+/// Ne fait jamais échouer l'écriture de fichier elle-même : celle-ci a déjà
+/// eu lieu sur le disque (voir les appelants) au moment où `record_write` est
+/// appelé. Avant ce correctif, une erreur ici (ex. `history.json` corrompu)
+/// remontait via `?` et faisait échouer toute la commande — l'agent se
+/// voyait donc dire que l'écriture avait échoué alors qu'elle avait réussi,
+/// et réessayait indéfiniment. L'échec du journal est donc dégradé, pas
+/// propagé : le fichier réel prime sur son journal d'annulation.
 fn record_write(
     root: &std::path::Path,
     state: &State<'_, AppState>,
     display_path: &str,
     previous_content: Option<String>,
     new_content: String,
-) -> AppResult<HistoryEntry> {
-    history::append(
-        root,
-        HistoryAction::WriteFile { path: display_path.to_string(), previous_content, new_content },
-        state.next_id(),
-    )
+) -> Option<HistoryEntry> {
+    let action = HistoryAction::WriteFile { path: display_path.to_string(), previous_content, new_content };
+    match history::append(root, action, state.next_id()) {
+        Ok(entry) => Some(entry),
+        Err(e) => {
+            eprintln!("PinLLM: échec de l'écriture dans l'historique d'annulation (non bloquant) : {e}");
+            None
+        }
+    }
 }
 
 /// Crée un fichier, ou écrase intégralement un fichier existant. La
@@ -139,8 +153,8 @@ pub fn create_file(state: State<'_, AppState>, path: String, content: String) ->
     }
     std::fs::write(&safe.absolute, &content)?;
 
-    let entry = record_write(&root, &state, &safe.display, previous_content, content)?;
-    Ok(WriteResult { path: safe.display, created, history_id: entry.id })
+    let entry = record_write(&root, &state, &safe.display, previous_content, content);
+    Ok(WriteResult { path: safe.display, created, history_id: entry.map(|e| e.id) })
 }
 
 /// Remplace une sous-chaîne unique dans un fichier existant (recherche exacte,
@@ -195,8 +209,8 @@ pub fn edit_file(
 
     std::fs::write(&safe.absolute, &new_content)?;
 
-    let entry = record_write(&root, &state, &safe.display, Some(original), new_content)?;
-    Ok(WriteResult { path: safe.display, created: false, history_id: entry.id })
+    let entry = record_write(&root, &state, &safe.display, Some(original), new_content);
+    Ok(WriteResult { path: safe.display, created: false, history_id: entry.map(|e| e.id) })
 }
 
 #[tauri::command]

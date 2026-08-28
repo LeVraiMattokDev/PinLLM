@@ -118,7 +118,7 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
     let stored = load_stored(&app).ok().flatten();
 
     let Some(stored) = stored else {
-        *state.license.lock().unwrap() = false;
+        *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
         return Ok(none_status());
     };
 
@@ -131,7 +131,7 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
     // strictement dans le passé, pas seulement s'il est "trop vieux".
     let elapsed = now() - stored.last_verified_at;
     if (0..RECHECK_INTERVAL_SECS).contains(&elapsed) {
-        *state.license.lock().unwrap() = true;
+        *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
         return Ok(valid_status(stored.last_verified_at, false));
     }
 
@@ -139,11 +139,11 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
         Ok(LicenseCheckResult::Valid) => {
             let refreshed = StoredLicense { license_key: stored.license_key, last_verified_at: now() };
             let _ = save_stored(&app, &refreshed);
-            *state.license.lock().unwrap() = true;
+            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
             valid_status(refreshed.last_verified_at, false)
         }
         Ok(result) => {
-            *state.license.lock().unwrap() = false;
+            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
             invalid_status(result.reason(), Some(stored.last_verified_at))
         }
         Err(_) => {
@@ -151,7 +151,7 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
             // confiance à la dernière validation réussie, sans limite de
             // temps — seul un verdict explicite du serveur invalide la
             // licence (voir le commentaire en tête de fichier).
-            *state.license.lock().unwrap() = true;
+            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
             valid_status(stored.last_verified_at, true)
         }
     };
@@ -177,11 +177,11 @@ pub async fn activate_license(
         LicenseCheckResult::Valid => {
             let stored = StoredLicense { license_key: key, last_verified_at: now() };
             save_stored(&app, &stored)?;
-            *state.license.lock().unwrap() = true;
+            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
             Ok(valid_status(stored.last_verified_at, false))
         }
         result => {
-            *state.license.lock().unwrap() = false;
+            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
             Err(AppError::LicenseInvalid(result.reason().unwrap_or("licence invalide").to_string()))
         }
     }
@@ -193,6 +193,6 @@ pub fn deactivate_license(app: AppHandle, state: State<'_, AppState>) -> AppResu
     if path.exists() {
         std::fs::remove_file(path)?;
     }
-    *state.license.lock().unwrap() = false;
+    *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
     Ok(())
 }

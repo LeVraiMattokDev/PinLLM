@@ -42,7 +42,7 @@ pub fn set_workspace(app: AppHandle, state: State<'_, AppState>, path: String) -
     let root = canonical_root(&candidate)?;
     ensure_pinllm_dir(&root)?;
 
-    *state.workspace_root.lock().unwrap() = Some(root.clone());
+    *state.workspace_root.lock().unwrap_or_else(|e| e.into_inner()) = Some(root.clone());
 
     if let Ok(file) = last_workspace_file(&app) {
         let _ = std::fs::write(file, root.to_string_lossy().as_bytes());
@@ -53,7 +53,7 @@ pub fn set_workspace(app: AppHandle, state: State<'_, AppState>, path: String) -
 
 #[tauri::command]
 pub fn get_workspace(state: State<'_, AppState>) -> Option<WorkspaceInfo> {
-    state.workspace_root.lock().unwrap().as_ref().map(|root| to_info(root))
+    state.workspace_root.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|root| to_info(root))
 }
 
 /// Dernier workspace utilisé (persisté hors du trousseau, c'est juste un

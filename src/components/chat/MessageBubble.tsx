@@ -1,6 +1,8 @@
 import type { ChatMessage } from "@/types";
 import { usePinLLMStore } from "@/lib/store";
+import { useClipboardCopy } from "@/lib/useClipboardCopy";
 import CopyableError from "@/components/common/CopyableError";
+import MessageContent from "./MessageContent";
 
 export default function MessageBubble({ message }: { message: ChatMessage }) {
   const isUser = message.role === "user";
@@ -8,6 +10,7 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
   const provider = usePinLLMStore((s) => s.provider);
   const model = usePinLLMStore((s) => s.model);
   const mode = usePinLLMStore((s) => s.mode);
+  const [copied, copy] = useClipboardCopy();
 
   if (message.isError && message.content) {
     return (
@@ -28,7 +31,12 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
           <div className="message-reasoning-body">{reasoning}</div>
         </details>
       )}
-      {message.content}
+      {message.content && <MessageContent content={message.content} />}
+      {!isUser && message.content && (
+        <button type="button" className="message-copy-btn" onClick={() => copy(message.content ?? "")}>
+          {copied ? "Copié !" : "Copier"}
+        </button>
+      )}
     </div>
   );
 }

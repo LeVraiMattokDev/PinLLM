@@ -25,7 +25,8 @@ export interface DirEntryInfo {
 export interface WriteResult {
   path: string;
   created: boolean;
-  historyId: string;
+  /** Absent si l'écriture du journal d'annulation a échoué (non bloquant côté Rust) — pas d'undo possible pour cette action. */
+  historyId?: string;
 }
 
 export interface CommandResult {
@@ -34,7 +35,8 @@ export interface CommandResult {
   stderr: string;
   exitCode?: number;
   truncated: boolean;
-  historyId: string;
+  /** Absent si l'écriture du journal a échoué — voir WriteResult.historyId. */
+  historyId?: string;
 }
 
 export interface ProviderKeyStatus {
@@ -85,6 +87,16 @@ export interface ActionLogEntry {
   detail?: string;
   timestampMs: number;
   error?: string;
+  /**
+   * Id de l'entrée d'historique côté Rust (voir WriteResult.historyId) —
+   * uniquement pour create_file/edit_file (une commande shell n'est jamais
+   * annulable, voir HistoryAction côté Rust). Absent si le journal
+   * d'annulation a échoué à s'écrire (non bloquant) ou si le type d'action
+   * n'est pas annulable.
+   */
+  historyId?: string;
+  /** Vrai une fois `undoAction` appelé avec succès sur cette entrée. */
+  undone?: boolean;
 }
 
 /**

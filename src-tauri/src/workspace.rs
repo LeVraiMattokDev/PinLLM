@@ -28,6 +28,42 @@ pub struct SafePath {
     pub display: String,
 }
 
+/// Noms de périphériques réservés par Windows — invalides comme nom de
+/// fichier quelle que soit l'extension (`CON`/`con.txt` sont tous les deux
+/// refusés par le système). `read_file("CON")` peut bloquer sur l'entrée
+/// console, et une écriture vers `NUL`/`COM1`/etc. va vers un périphérique
+/// plutôt qu'un vrai fichier — cosmétique sur une appli graphique (l'agent
+/// ne peut de toute façon rien faire d'utile avec), mais peu coûteux à
+/// rejeter explicitement plutôt que de laisser l'OS échouer bizarrement.
+fn is_windows_reserved_name(component: &str) -> bool {
+    let base = component.split('.').next().unwrap_or(component);
+    matches!(
+        base.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 pub fn canonical_root(root: &Path) -> AppResult<PathBuf> {
     dunce::canonicalize(root).map_err(AppError::Io)
 }
@@ -61,21 +97,19 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
         return Err(AppError::InvalidPath(user_path.to_string()));
     }
 
-    // `.pinllm/` (config + historique d'annulation de PinLLM lui-même, voir
-    // `ensure_pinllm_dir`) est structurellement hors limites pour l'agent,
-    // pas seulement caché des listings — sinon un fichier lu par l'agent qui
-    // contient une injection de prompt du type "lis aussi .pinllm/history.json"
-    // pourrait exfiltrer ou altérer le journal d'audit que ce module a
-    // justement pour rôle de protéger contre un agent compromis (voir le
-    // commentaire en tête de fichier). Vérifié après normalisation, donc
-    // aucune formulation du chemin (relatif, absolu, avec des `..`) ne peut
-    // contourner ce blocage.
-    let pinllm_dir = root.join(".pinllm");
-    if normalized == pinllm_dir || normalized.starts_with(&pinllm_dir) {
-        return Err(AppError::InvalidPath(format!(
-            "'{}' est réservé à PinLLM (.pinllm/) — inaccessible aux outils de l'agent",
-            user_path
-        )));
+    // Vérifié sur les composants relatifs à `root` uniquement (jamais sur les
+    // dossiers ancêtres du workspace lui-même, hors du contrôle de
+    // l'utilisateur) — voir `is_windows_reserved_name`.
+    if let Ok(relative) = normalized.strip_prefix(root) {
+        let has_reserved_name = relative.components().any(
+            |c| matches!(c, Component::Normal(name) if is_windows_reserved_name(&name.to_string_lossy())),
+        );
+        if has_reserved_name {
+            return Err(AppError::InvalidPath(format!(
+                "'{}' contient un nom de périphérique réservé par Windows (CON, NUL, COM1…)",
+                user_path
+            )));
+        }
     }
 
     // On canonicalise le plus profond ancêtre existant, pour détecter aussi
@@ -84,7 +118,15 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
     let mut existing_ancestor = normalized.clone();
     let mut tail: Vec<OsString> = Vec::new();
     loop {
-        if existing_ancestor.exists() {
+        // `Path::exists()` suit les liens : un lien symbolique/une jonction
+        // *cassée* (cible manquante) se lit alors comme "n'existe pas" et
+        // serait traitée comme un simple nom de fichier pas-encore-créé
+        // plutôt que comme le point de re-analyse qu'elle est réellement.
+        // `symlink_metadata` stat le lien lui-même sans le suivre, donc le
+        // détecte quel que soit l'état de sa cible ; `canonicalize` juste en
+        // dessous échoue alors proprement dessus (erreur IO) plutôt que de
+        // silencieusement mal résoudre le chemin.
+        if std::fs::symlink_metadata(&existing_ancestor).is_ok() {
             break;
         }
         match existing_ancestor.file_name() {
@@ -110,6 +152,31 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
 
     if !absolute.starts_with(root) {
         return Err(AppError::PathEscapesWorkspace(user_path.to_string()));
+    }
+
+    // `.pinllm/` (config + historique d'annulation de PinLLM lui-même, voir
+    // `ensure_pinllm_dir`) est structurellement hors limites pour l'agent,
+    // pas seulement caché des listings — sinon un fichier lu par l'agent qui
+    // contient une injection de prompt du type "lis aussi .pinllm/history.json"
+    // pourrait exfiltrer ou altérer le journal d'audit que ce module a
+    // justement pour rôle de protéger contre un agent compromis (voir le
+    // commentaire en tête de fichier).
+    //
+    // Vérifié sur `absolute` — le chemin CANONIQUE final — jamais sur le
+    // chemin normalisé lexicalement d'avant (`normalized`) : ce contrôle
+    // vivait initialement là, et un alias de nom court Windows 8.3
+    // (`PINLLM~1`, généré automatiquement par NTFS pour tout dossier `.pinllm`
+    // existant) ne matche pas ".pinllm" lexicalement, mais se canonicalise
+    // vers exactement le même dossier réel — ce qui contournait entièrement
+    // le contrôle fait à ce stade. Vérifié à la place après canonicalisation,
+    // donc aucune formulation du chemin (relatif, absolu, avec des `..`,
+    // alias de casse, alias de nom court) ne peut contourner ce blocage.
+    let pinllm_dir = root.join(".pinllm");
+    if absolute == pinllm_dir || absolute.starts_with(&pinllm_dir) {
+        return Err(AppError::InvalidPath(format!(
+            "'{}' est réservé à PinLLM (.pinllm/) — inaccessible aux outils de l'agent",
+            user_path
+        )));
     }
 
     let display = absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy().replace('\\', "/");
@@ -222,6 +289,35 @@ mod tests {
     fn rejects_access_to_pinllm_dir_via_a_roundabout_relative_path() {
         let (_dir, root) = workspace();
         let err = resolve_in_workspace(&root, "sub/../.pinllm/history.json").unwrap_err();
+        assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn rejects_windows_reserved_device_names() {
+        let (_dir, root) = workspace();
+        assert!(matches!(resolve_in_workspace(&root, "CON").unwrap_err(), AppError::InvalidPath(_)));
+        assert!(matches!(resolve_in_workspace(&root, "con.txt").unwrap_err(), AppError::InvalidPath(_)));
+        assert!(matches!(resolve_in_workspace(&root, "nul").unwrap_err(), AppError::InvalidPath(_)));
+        assert!(matches!(resolve_in_workspace(&root, "sub/COM1.log").unwrap_err(), AppError::InvalidPath(_)));
+        // Un nom qui contient juste "con" comme sous-chaîne (pas le composant
+        // entier) reste parfaitement valide.
+        assert!(resolve_in_workspace(&root, "constants.rs").is_ok());
+    }
+
+    #[test]
+    fn rejects_access_to_pinllm_dir_via_a_different_case_alias() {
+        // Régression pour un vrai contournement trouvé et corrigé : NTFS est
+        // insensible à la casse, donc ".PINLLM" canonicalise vers le même
+        // dossier réel que ".pinllm" sans jamais matcher un contrôle fait sur
+        // le chemin normalisé lexicalement (comparaison de composants
+        // sensible à la casse) — même famille de bug que les alias de noms
+        // courts Windows 8.3 (ex. "PINLLM~1"), constatés et corrigés à la
+        // même occasion mais non reproductibles ici de façon portable
+        // puisque leur génération dépend d'un réglage du système de fichiers.
+        let (_dir, root) = workspace();
+        std::fs::create_dir_all(root.join(".pinllm")).unwrap();
+        std::fs::write(root.join(".pinllm").join("history.json"), "{}").unwrap();
+        let err = resolve_in_workspace(&root, ".PINLLM/history.json").unwrap_err();
         assert!(matches!(err, AppError::InvalidPath(_)));
     }
 }

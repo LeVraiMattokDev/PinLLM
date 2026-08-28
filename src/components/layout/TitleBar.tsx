@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/tauri";
 import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
 import { errorMessage } from "@/types";
+import BudgetIndicator from "./BudgetIndicator";
 import {
   IconChat,
   IconFolder,
@@ -42,8 +43,10 @@ export default function TitleBar() {
 
   const ready = useCurrentProviderReady();
 
-  useEffect(() => {
-    if (!provider || !ready) return;
+  // Extrait de l'effet pour être ré-appelable depuis le bouton "Réessayer"
+  // (voir le champ modèle plus bas) sans dupliquer la logique.
+  function fetchModels() {
+    if (!provider || !ready) return () => {};
     let cancelled = false;
     setModelsLoading(true);
     setModelsError(null);
@@ -59,8 +62,13 @@ export default function TitleBar() {
     return () => {
       cancelled = true;
     };
+  }
+
+  useEffect(
+    fetchModels,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ne dépend que du provider + de sa disponibilité, pas du modèle déjà sélectionné
-  }, [provider, ready]);
+    [provider, ready]
+  );
 
   // Mémorise le dernier fournisseur/modèle utilisés pour les restaurer au
   // prochain lancement (voir App.tsx) — état ambiant plutôt que préférence
@@ -80,12 +88,22 @@ export default function TitleBar() {
     void api.saveSettings(next).catch(() => {});
   }, [provider, model]);
 
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
   async function changeWorkspace() {
-    const path = await api.pickWorkspaceDialog();
-    if (!path) return;
-    const info = await api.setWorkspace(path);
-    setWorkspace(info);
-    clearConversation();
+    setWorkspaceError(null);
+    try {
+      const path = await api.pickWorkspaceDialog();
+      if (!path) return;
+      const info = await api.setWorkspace(path);
+      setWorkspace(info);
+      clearConversation();
+    } catch (e) {
+      // Sans ce try/catch, choisir un dossier supprimé/inaccessible entre le
+      // dialogue et l'appel `setWorkspace` ne faisait littéralement rien de
+      // visible — voir WorkspacePicker.tsx, qui gérait déjà correctement ce cas.
+      setWorkspaceError(errorMessage(e));
+    }
   }
 
   return (
@@ -104,6 +122,11 @@ export default function TitleBar() {
             <button onClick={() => void changeWorkspace()} disabled={agentRunning}>
               Changer
             </button>
+            {workspaceError && (
+              <span className="titlebar-workspace-error" title={workspaceError}>
+                ⚠
+              </span>
+            )}
           </div>
         </>
       )}
@@ -144,29 +167,45 @@ export default function TitleBar() {
         ))}
       </select>
 
-      <select
-        className="select-inline"
+      {/*
+        Combobox plutôt que <select> : quand le listing des modèles échoue
+        (Ollama non lancé, endpoint personnalisé sans /models, proxy
+        d'entreprise…) un <select> figé sur une option non sélectionnable
+        rendait le fournisseur totalement inutilisable — aucun moyen de
+        taper un id de modèle à la main. La <datalist> garde l'auto-
+        complétion quand le listing fonctionne ; la saisie libre reste
+        toujours possible sinon.
+      */}
+      <input
+        className={`select-inline${modelsError ? " select-inline-error" : ""}`}
+        list="titlebar-models"
         value={model}
-        disabled={agentRunning || !ready || modelsLoading || models.length === 0}
+        disabled={agentRunning || !ready}
         onChange={(e) => setModel(e.target.value)}
+        placeholder={!ready ? "Clé API requise" : modelsLoading ? "Chargement…" : "id du modèle…"}
         title={modelsError ?? undefined}
-      >
-        {!ready ? (
-          <option>Clé API requise</option>
-        ) : modelsLoading ? (
-          <option>Chargement des modèles…</option>
-        ) : modelsError ? (
-          <option>Impossible de charger les modèles</option>
-        ) : models.length === 0 ? (
-          <option>Aucun modèle disponible</option>
-        ) : (
-          models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))
-        )}
-      </select>
+        spellCheck={false}
+        autoComplete="off"
+      />
+      <datalist id="titlebar-models">
+        {models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </datalist>
+      {modelsError && (
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => fetchModels()}
+          title={`Impossible de charger les modèles — ${modelsError}. Réessayer.`}
+        >
+          ↻
+        </button>
+      )}
+
+      <BudgetIndicator />
 
       <button
         className="icon-btn icon-btn-labeled"

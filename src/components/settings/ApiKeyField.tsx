@@ -2,6 +2,18 @@ import { useState } from "react";
 
 import { api } from "@/lib/tauri";
 import { errorMessage, type ProviderInfo } from "@/types";
+import DangerConfirmModal from "./DangerConfirmModal";
+
+/** `true` si l'URL n'expose pas la clé API en clair sur le réseau. */
+function isSecureBaseUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol === "https:") return true;
+    return protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(hostname);
+  } catch {
+    return true; // URL pas encore valide/complète — laisser l'erreur de sauvegarde le signaler plutôt que doubler le message
+  }
+}
 
 export default function ApiKeyField({
   provider,
@@ -16,6 +28,8 @@ export default function ApiKeyField({
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [baseUrlSaved, setBaseUrlSaved] = useState(false);
+  const [confirmingInsecureUrl, setConfirmingInsecureUrl] = useState(false);
 
   async function save() {
     if (!value.trim()) return;
@@ -58,11 +72,26 @@ export default function ApiKeyField({
     }
   }
 
-  async function saveBaseUrl() {
+  function saveBaseUrl() {
+    setBaseUrlSaved(false);
+    // Un http:// non-loopback envoie la clé API en clair sur le réseau via
+    // bearer_auth (côté Rust) — pas bloqué (peut être un choix légitime,
+    // ex. un proxy auto-hébergé sur le réseau local sans TLS), mais confirmé
+    // explicitement plutôt que sauvegardé silencieusement.
+    if (baseUrl.trim() && !isSecureBaseUrl(baseUrl.trim())) {
+      setConfirmingInsecureUrl(true);
+      return;
+    }
+    void commitBaseUrl();
+  }
+
+  async function commitBaseUrl() {
+    setConfirmingInsecureUrl(false);
     setBusy(true);
     setError(null);
     try {
       await api.setProviderBaseUrl(provider.id, baseUrl);
+      setBaseUrlSaved(true);
       onSaved();
     } catch (e) {
       setError(errorMessage(e));
@@ -110,11 +139,15 @@ export default function ApiKeyField({
             type="text"
             placeholder="URL de base (ex. http://localhost:11434/v1)"
             value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            onChange={(e) => {
+              setBaseUrl(e.target.value);
+              setBaseUrlSaved(false);
+            }}
           />
-          <button className="btn btn-sm" onClick={() => void saveBaseUrl()} disabled={busy}>
+          <button className="btn btn-sm" onClick={saveBaseUrl} disabled={busy}>
             Enregistrer l'URL
           </button>
+          {baseUrlSaved && <span className="field-hint">Enregistré.</span>}
         </div>
       )}
 
@@ -145,6 +178,16 @@ export default function ApiKeyField({
         <div className="field-hint" style={{ color: "var(--danger)" }}>
           {error}
         </div>
+      )}
+
+      {confirmingInsecureUrl && (
+        <DangerConfirmModal
+          title="URL non chiffrée ?"
+          message={`"${baseUrl}" n'utilise pas HTTPS et n'est pas une adresse locale (localhost) — la clé API de ${provider.name} circulera en clair sur le réseau à chaque appel. Continuer quand même ?`}
+          confirmLabel="Enregistrer quand même"
+          onConfirm={() => void commitBaseUrl()}
+          onCancel={() => setConfirmingInsecureUrl(false)}
+        />
       )}
     </div>
   );

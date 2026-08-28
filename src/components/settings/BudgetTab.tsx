@@ -46,7 +46,12 @@ export default function BudgetTab({ settings, onChange }: Props) {
           value={settings.monthlyBudgetUsd ?? ""}
           onChange={(e) => {
             const raw = e.target.value;
-            onChange({ monthlyBudgetUsd: raw === "" ? null : Number(raw) });
+            const n = raw === "" ? null : Number(raw);
+            // 0 (ou négatif, ex. collé/tapé malgré min=0) traité comme
+            // "aucune alerte" plutôt que comme un seuil valide : sinon
+            // `monthCostUsd >= 0` est toujours vrai, épinglant la bannière
+            // en permanence dès le premier centime dépensé.
+            onChange({ monthlyBudgetUsd: n != null && n > 0 ? n : null });
           }}
         />
         <div className="field-hint">

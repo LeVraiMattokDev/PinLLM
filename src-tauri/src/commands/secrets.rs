@@ -19,6 +19,12 @@ fn entry(provider: &str) -> AppResult<Entry> {
 
 #[tauri::command]
 pub fn save_api_key(provider: String, key: String) -> AppResult<()> {
+    // Sans ce contrôle, n'importe quelle chaîne devient un nom d'entrée dans
+    // le trousseau — `list_api_key_status` n'itérant que les ids connus
+    // (`providers::ids()`), une entrée créée avec un id fautif (faute de
+    // frappe côté appelant, ex. un invoke() direct) devenait invisible et
+    // impossible à supprimer depuis l'UI.
+    providers::find(&provider)?;
     if key.trim().is_empty() {
         return Err(AppError::Validation("clé API vide".to_string()));
     }

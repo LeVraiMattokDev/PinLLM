@@ -71,31 +71,52 @@ fn usage_path(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir.join("usage.json"))
 }
 
+/// Un `usage.json` corrompu (écriture interrompue, édition manuelle
+/// invalide) ne doit jamais bloquer durablement le panneau Statistiques —
+/// même politique que `settings::load`/`history::load` : repli sur un
+/// journal vide plutôt que de propager l'erreur de parsing, fichier
+/// corrompu renommé en `.bak` (best-effort) pour ne pas perdre la trace.
 pub fn load(app: &AppHandle) -> AppResult<UsageLog> {
     let path = usage_path(app)?;
     if !path.exists() {
         return Ok(UsageLog::new());
     }
-    let raw = std::fs::read_to_string(path)?;
+    let raw = std::fs::read_to_string(&path)?;
     if raw.trim().is_empty() {
         return Ok(UsageLog::new());
     }
-    Ok(serde_json::from_str(&raw)?)
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|_| {
+        let _ = std::fs::rename(&path, path.with_extension("json.bak"));
+        UsageLog::new()
+    }))
 }
 
+/// Écriture atomique (fichier temporaire puis renommage), comme
+/// `settings::save`/`history::save` — une interruption en cours d'écriture
+/// ne doit jamais laisser un `usage.json` tronqué.
 pub fn save(app: &AppHandle, log: &UsageLog) -> AppResult<()> {
     let path = usage_path(app)?;
-    std::fs::write(path, serde_json::to_string_pretty(log)?)?;
+    let tmp_path = path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, serde_json::to_string_pretty(log)?)?;
+    std::fs::rename(&tmp_path, &path)?;
     Ok(())
 }
 
+/// `_guard` : voir `AppState::usage_lock` — `record_model_usage` (appelé
+/// depuis `chat_completion`, async) et `record_action` (tir-et-oublie côté
+/// frontend) peuvent s'exécuter en parallèle ; sans exclusion mutuelle sur
+/// toute la séquence lire-modifier-écrire, l'un peut écraser les mises à
+/// jour de l'autre, voire déchirer le fichier entre deux écritures
+/// concurrentes.
 pub fn record_model_usage(
     app: &AppHandle,
+    usage_lock: &std::sync::Mutex<()>,
     provider: &str,
     model: &str,
     usage: Option<&Usage>,
 ) -> AppResult<()> {
     let Some(usage) = usage else { return Ok(()) };
+    let _guard = usage_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = load(app)?;
     let bucket = log.entry(today_key()).or_default();
     let entry = bucket.models.entry(format!("{provider}:{model}")).or_default();
@@ -105,7 +126,13 @@ pub fn record_model_usage(
     save(app, &log)
 }
 
-pub fn record_action(app: &AppHandle, kind: &str, status: &str) -> AppResult<()> {
+pub fn record_action(
+    app: &AppHandle,
+    usage_lock: &std::sync::Mutex<()>,
+    kind: &str,
+    status: &str,
+) -> AppResult<()> {
+    let _guard = usage_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = load(app)?;
     let bucket = log.entry(today_key()).or_default();
     let counts = bucket.actions.entry(kind.to_string()).or_default();

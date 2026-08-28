@@ -10,6 +10,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { errorMessage, type ConversationSummary } from "@/types";
 import { IconChat, IconPlus, IconTrash, IconWork } from "@/components/icons";
+import DangerConfirmModal from "@/components/settings/DangerConfirmModal";
 
 const MODE_LABEL: Record<ConversationSummary["mode"], string> = { chat: "Chat", work: "Work" };
 
@@ -23,6 +24,7 @@ export default function HistoryPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Même forme que StatsPanel.tsx : le fetch vit directement dans l'effect
   // (IIFE async) plutôt que dans un `useCallback` séparé appelé depuis
@@ -73,8 +75,8 @@ export default function HistoryPanel() {
     }
   }
 
-  async function handleDelete(e: React.MouseEvent, id: string) {
-    e.stopPropagation();
+  async function handleDelete(id: string) {
+    setPendingDeleteId(null);
     setBusyId(id);
     setError(null);
     try {
@@ -86,6 +88,8 @@ export default function HistoryPanel() {
       setBusyId(null);
     }
   }
+
+  const pendingDeleteTitle = conversations.find((c) => c.id === pendingDeleteId)?.title;
 
   function handleNew() {
     startNewConversation();
@@ -142,7 +146,10 @@ export default function HistoryPanel() {
                     type="button"
                     className="icon-btn history-delete-btn"
                     title="Supprimer cette conversation"
-                    onClick={(e) => void handleDelete(e, c.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingDeleteId(c.id);
+                    }}
                     disabled={busyId === c.id}
                   >
                     <IconTrash width={14} height={14} />
@@ -158,6 +165,20 @@ export default function HistoryPanel() {
           </button>
         </div>
       </div>
+
+      {pendingDeleteId && (
+        <DangerConfirmModal
+          title="Supprimer cette conversation ?"
+          message={
+            pendingDeleteTitle
+              ? `« ${pendingDeleteTitle} » sera définitivement supprimée. Cette action est irréversible.`
+              : "Cette conversation sera définitivement supprimée. Cette action est irréversible."
+          }
+          confirmLabel="Supprimer"
+          onConfirm={() => void handleDelete(pendingDeleteId)}
+          onCancel={() => setPendingDeleteId(null)}
+        />
+      )}
     </div>
   );
 }

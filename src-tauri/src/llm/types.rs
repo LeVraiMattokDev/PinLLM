@@ -50,6 +50,24 @@ pub struct ChatMessage {
     /// le nom dans sa part `functionResponse` (voir `llm::gemini`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
+    /// Purement pour l'affichage (repli/dépli "Réflexion du modèle", voir
+    /// MessageBubble.tsx) — jamais réinjecté comme du raisonnement au tour
+    /// suivant par aucun des `build_messages`/`build_system_and_messages`/
+    /// `build_contents_and_system` des clients LLM. N'existait pas ici avant
+    /// ce correctif, donc `save_conversation` le jetait silencieusement à
+    /// chaque sauvegarde : recharger une conversation faisait disparaître
+    /// les panneaux de réflexion déjà affichés.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<String>,
+    /// Marque un message assistant comme une erreur de communication (voir
+    /// CopyableError.tsx) plutôt qu'une vraie réponse du modèle. Comme
+    /// `reasoning`, n'existait pas ici avant ce correctif : recharger une
+    /// conversation faisait revenir une erreur affichée comme un message
+    /// assistant normal, à la fois visuellement (plus de bloc d'erreur) et
+    /// fonctionnellement (renvoyée au modèle comme si l'assistant l'avait
+    /// vraiment dit — voir le filtre dans chaque `build_*` des clients LLM).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_error: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

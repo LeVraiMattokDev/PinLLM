@@ -20,18 +20,23 @@ use crate::state::AppState;
 /// Garde commune à toutes les commandes fs/shell : refuse tout accès tant
 /// qu'aucun workspace n'a été sélectionné par l'utilisateur.
 pub(crate) fn require_workspace(state: &State<'_, AppState>) -> AppResult<PathBuf> {
-    state.workspace_root.lock().unwrap().clone().ok_or(AppError::NoWorkspace)
+    state.workspace_root.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(AppError::NoWorkspace)
 }
 
-/// Garde appliquée à `chat_completion` (voir `commands::chat`) : aucun appel
-/// LLM sans licence active (voir `commands::license_cmds`, qui tient à jour
-/// ce booléen en cache). C'est le seul point de contrôle nécessaire —
-/// `create_file`/`edit_file`/`execute_command` ne sont atteignables que via
-/// un `tool_calls` renvoyé par `chat_completion` (voir `agentLoop.ts`), donc
-/// déjà bloqués en amont ; `read_file`/`list_dir` restent accessibles sans
-/// licence pour que l'utilisateur puisse au moins atteindre l'écran d'activation.
+/// Garde appliquée à `chat_completion` (voir `commands::chat`) et,
+/// individuellement, à chacune des trois actions destructrices
+/// (`create_file`/`edit_file`/`execute_command`) — pas seulement en amont
+/// via `chat_completion`. Dans l'UI livrée, ces trois commandes ne sont
+/// atteignables que via un `tool_calls` renvoyé par `chat_completion` (voir
+/// `agentLoop.ts`), mais un `invoke()` brut depuis les devtools atteint
+/// n'importe quelle commande Tauri enregistrée directement, sans jamais
+/// passer par `chat_completion` — s'appuyer sur ce seul point de contrôle
+/// laisserait donc les trois actions les plus sensibles utilisables sans
+/// licence via ce chemin. `read_file`/`list_dir` restent volontairement
+/// accessibles sans licence pour que l'utilisateur puisse au moins
+/// atteindre l'écran d'activation.
 pub(crate) fn require_license(state: &State<'_, AppState>) -> AppResult<()> {
-    if *state.license.lock().unwrap() {
+    if *state.license.lock().unwrap_or_else(|e| e.into_inner()) {
         Ok(())
     } else {
         Err(AppError::NoLicense)

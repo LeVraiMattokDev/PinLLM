@@ -15,7 +15,10 @@ export default function PrivacyTab() {
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
-    void api.getAppVersion().then(setVersion);
+    void api
+      .getAppVersion()
+      .then(setVersion)
+      .catch(() => setVersion("?"));
   }, []);
 
   async function clearAllKeys() {
@@ -23,15 +26,29 @@ export default function PrivacyTab() {
     setBusy(true);
     setError(null);
     setDone(false);
-    try {
-      await Promise.all(providers.map((p) => api.deleteApiKey(p.id)));
+    // `Promise.allSettled` plutôt que `Promise.all` : ce dernier court-
+    // circuite sur le premier échec et rapporte une seule erreur globale,
+    // sans dire quelles clés ont malgré tout été supprimées — l'utilisateur
+    // ne pouvait pas savoir dans quel état il se retrouvait.
+    const results = await Promise.allSettled(providers.map((p) => api.deleteApiKey(p.id)));
+    const failures = results
+      .map((r, i) => (r.status === "rejected" ? { provider: providers[i], reason: r.reason } : null))
+      .filter((f): f is { provider: (typeof providers)[number]; reason: unknown } => f !== null);
+
+    if (failures.length === 0) {
       setDone(true);
-      void api.listApiKeyStatus().then(setApiKeyStatus);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
+    } else {
+      const names = failures.map((f) => f.provider.name).join(", ");
+      const succeeded = providers.length - failures.length;
+      setError(
+        `${succeeded}/${providers.length} clé(s) supprimée(s) — échec pour : ${names} (${errorMessage(failures[0].reason)})`
+      );
     }
+    void api
+      .listApiKeyStatus()
+      .then(setApiKeyStatus)
+      .catch(() => {});
+    setBusy(false);
   }
 
   return (

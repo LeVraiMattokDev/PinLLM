@@ -26,7 +26,10 @@ fn build_contents_and_system(
     let mut system_parts = Vec::new();
     let mut contents = Vec::new();
 
-    for m in messages {
+    // `isError` (voir ChatMessage) marque un message d'erreur affiché dans
+    // l'UI (CopyableError.tsx), jamais une vraie réponse du modèle — le
+    // renvoyer au tour suivant le ferait passer pour ce qu'il n'est pas.
+    for m in messages.iter().filter(|m| m.is_error != Some(true)) {
         match m.role {
             Role::System => {
                 if let Some(c) = &m.content {

@@ -52,8 +52,8 @@ export const tauriApi: PinLLMApi = {
   listApiKeyStatus: () => invoke<ProviderKeyStatus[]>("list_api_key_status"),
 
   listProviders: () => invoke<ProviderInfo[]>("list_providers"),
-  setProviderBaseUrl: (provider, baseUrl, name) =>
-    invoke<ProviderInfo>("set_provider_base_url", { provider, baseUrl, name }),
+  setProviderBaseUrl: (provider, baseUrl) =>
+    invoke<ProviderInfo>("set_provider_base_url", { provider, baseUrl }),
   listModels: (provider) => invoke<ModelInfo[]>("list_models", { provider }),
   connectProviderOAuth: (provider) => invoke<void>("connect_provider_oauth", { provider }),
   openProviderLink: (provider, link) => invoke<void>("open_provider_link", { provider, link }),

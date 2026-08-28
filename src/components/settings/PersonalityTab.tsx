@@ -1,8 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { errorMessage } from "@/types";
+
+interface Props {
+  /**
+   * Reporte l'état "modifications non enregistrées" de cet onglet au panneau
+   * parent — sinon fermer Paramètres (overlay ou "Fermer") abandonnait
+   * silencieusement tout texte de personnalité tapé mais pas encore
+   * enregistré via SON PROPRE bouton "Enregistrer" (cet onglet a son état et
+   * sa sauvegarde indépendants du brouillon `AppSettings` du reste du panneau).
+   */
+  onDirtyChange: (dirty: boolean) => void;
+}
 
 /**
  * Onglet autonome (pas branché sur le draft `AppSettings` partagé du reste
@@ -11,7 +22,7 @@ import { errorMessage } from "@/types";
  * qui gère aussi son propre état plutôt que de forcer ces données dans le
  * même objet que "Général"/"Agent".
  */
-export default function PersonalityTab() {
+export default function PersonalityTab({ onDirtyChange }: Props) {
   const soul = usePinLLMStore((s) => s.soul);
   const setSoul = usePinLLMStore((s) => s.setSoul);
 
@@ -22,6 +33,7 @@ export default function PersonalityTab() {
   const [saved, setSaved] = useState(false);
 
   const dirty = chat !== soul.chat || work !== soul.work;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
   async function save() {
     setSaving(true);

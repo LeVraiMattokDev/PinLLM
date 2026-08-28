@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// État partagé de l'application, injecté dans chaque commande via `State<AppState>`.
 pub struct AppState {
@@ -18,15 +19,35 @@ pub struct AppState {
     /// hors-ligne) lors du dernier appel à `get_license_status`/
     /// `activate_license` (voir `commands::require_license`).
     pub license: Mutex<bool>,
+    /// Sérialise les accès lire-modifier-écrire à `usage.json` (voir
+    /// `usage.rs`) : `record_model_usage` (appelé depuis `chat_completion`,
+    /// async) et `record_action` (tir-et-oublie côté frontend) peuvent
+    /// s'exécuter en parallèle et se marchaient dessus — mises à jour
+    /// perdues dans le meilleur cas, fichier déchiré entre deux écritures
+    /// concurrentes dans le pire. Ne protège aucune donnée en mémoire (le
+    /// journal est relu à chaque fois depuis le disque), juste l'exclusion
+    /// mutuelle de la séquence lire-modifier-écrire elle-même.
+    pub usage_lock: Mutex<()>,
 }
 
 impl AppState {
     pub fn new() -> Self {
         Self {
             workspace_root: Mutex::new(None),
-            http_client: reqwest::Client::builder().build().expect("impossible de construire le client HTTP"),
+            // `reqwest::Client` sans configuration explicite n'a AUCUN timeout
+            // par défaut — un fournisseur qui accepte la connexion et ne
+            // répond jamais bloquait l'appli indéfiniment (aucun bouton
+            // d'arrêt n'existant côté frontend, voir agentLoop.ts). Généreux
+            // mais fini : un tour agentique avec un modèle qui "réfléchit"
+            // longtemps doit rester possible.
+            http_client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(180))
+                .connect_timeout(Duration::from_secs(15))
+                .build()
+                .expect("impossible de construire le client HTTP"),
             id_counter: AtomicU64::new(0),
             license: Mutex::new(false),
+            usage_lock: Mutex::new(()),
         }
     }
 

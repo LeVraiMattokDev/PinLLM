@@ -47,7 +47,7 @@ fn to_info(
 ) -> ProviderInfo {
     ProviderInfo {
         id: def.id.to_string(),
-        name: overrides.get(def.id).and_then(|o| o.name.clone()).unwrap_or_else(|| def.name.to_string()),
+        name: def.name.to_string(),
         kind: def.kind,
         base_url: resolve_base_url(def, overrides),
         base_url_configurable: def.base_url_configurable,
@@ -69,20 +69,12 @@ pub fn list_providers(app: AppHandle) -> AppResult<Vec<ProviderInfo>> {
 }
 
 #[tauri::command]
-pub fn set_provider_base_url(
-    app: AppHandle,
-    provider: String,
-    base_url: String,
-    name: Option<String>,
-) -> AppResult<ProviderInfo> {
+pub fn set_provider_base_url(app: AppHandle, provider: String, base_url: String) -> AppResult<ProviderInfo> {
     let def = providers::find(&provider)?;
     if !def.base_url_configurable {
         return Err(AppError::Validation(format!("l'URL de '{}' n'est pas modifiable", def.name)));
     }
-    let value = ProviderOverride {
-        base_url: Some(base_url).filter(|s| !s.trim().is_empty()),
-        name: name.filter(|s| !s.trim().is_empty()),
-    };
+    let value = ProviderOverride { base_url: Some(base_url).filter(|s| !s.trim().is_empty()) };
     provider_overrides::set(&app, &provider, value)?;
     let overrides = provider_overrides::load(&app)?;
     Ok(to_info(def, &overrides))

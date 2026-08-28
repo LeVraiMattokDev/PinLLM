@@ -1,6 +1,6 @@
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
-import { waitForConfirmation } from "@/lib/confirmationBroker";
+import { resolveConfirmation, waitForConfirmation } from "@/lib/confirmationBroker";
 import { persistCurrentConversation } from "@/lib/conversations";
 import { truncate } from "@/lib/format";
 import type {
@@ -182,6 +182,7 @@ async function runTool(toolCall: ToolCall): Promise<string> {
         updateActionLogEntry(toolCall.id, {
           status: "success",
           detail: res.created ? "Fichier créé." : "Fichier écrasé.",
+          historyId: res.historyId,
         });
         recordStat(kind, "success");
         return JSON.stringify(res);
@@ -193,7 +194,11 @@ async function runTool(toolCall: ToolCall): Promise<string> {
           String(args.replace ?? ""),
           args.replace_all === true
         );
-        updateActionLogEntry(toolCall.id, { status: "success", detail: "Fichier modifié." });
+        updateActionLogEntry(toolCall.id, {
+          status: "success",
+          detail: "Fichier modifié.",
+          historyId: res.historyId,
+        });
         recordStat(kind, "success");
         return JSON.stringify(res);
       }
@@ -237,11 +242,35 @@ async function sendChatMessage(): Promise<void> {
     [],
     settings.temperature ?? undefined
   );
+  // Pas d'annulation réseau réelle (voir le commentaire sur `stopRequested`
+  // dans store.ts) : la requête va à son terme même après un clic sur
+  // "Arrêter", mais on n'affiche pas une réponse que l'utilisateur a déjà
+  // explicitement abandonnée.
+  if (stopAndNotify()) return;
   usePinLLMStore.getState().addMessage({
     role: "assistant",
-    content: response.content,
+    content: appendTruncationNotice(response.content, response.stopReason),
     reasoning: response.reasoning,
   });
+}
+
+/**
+ * `stopReason === "length"` (limite de tokens de sortie atteinte, ex.
+ * max_tokens chez Anthropic) était calculé côté Rust mais jamais lu ici —
+ * une réponse tronquée en pleine phrase s'affichait donc comme une réponse
+ * normale et complète, sans le moindre signal pour l'utilisateur.
+ */
+function appendTruncationNotice(content: string | undefined, stopReason: string): string | undefined {
+  if (stopReason !== "length") return content;
+  const notice = "(réponse tronquée — limite de tokens de sortie atteinte)";
+  return content ? `${content}\n\n${notice}` : notice;
+}
+
+/** Si une demande d'arrêt est en attente, poste un message de fin et renvoie `true`. */
+function stopAndNotify(): boolean {
+  if (!usePinLLMStore.getState().stopRequested) return false;
+  usePinLLMStore.getState().addMessage({ role: "assistant", content: "(Arrêté par l'utilisateur.)" });
+  return true;
 }
 
 /**
@@ -255,6 +284,8 @@ async function sendWorkMessage(): Promise<void> {
   const maxIterations = usePinLLMStore.getState().settings.maxToolIterations;
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
+    if (stopAndNotify()) return;
+
     const { provider, model, messages, settings, soul } = usePinLLMStore.getState();
     const fullMessages: ChatMessage[] = [
       { role: "system", content: buildWorkSystemPrompt(workspaceName, soul.work) },
@@ -269,9 +300,15 @@ async function sendWorkMessage(): Promise<void> {
       settings.temperature ?? undefined
     );
 
+    // Pas d'annulation réseau réelle : cette requête est déjà allée à son
+    // terme au moment où on peut vérifier `stopRequested` ici. Mais on
+    // s'arrête avant de relancer un tour d'outils que l'utilisateur a
+    // explicitement abandonné entre-temps.
+    if (stopAndNotify()) return;
+
     usePinLLMStore.getState().addMessage({
       role: "assistant",
-      content: response.content,
+      content: appendTruncationNotice(response.content, response.stopReason),
       toolCalls: response.toolCalls.length ? response.toolCalls : undefined,
       reasoning: response.reasoning,
     });
@@ -281,6 +318,7 @@ async function sendWorkMessage(): Promise<void> {
     }
 
     for (const toolCall of response.toolCalls) {
+      if (stopAndNotify()) return;
       const result = await runTool(toolCall);
       usePinLLMStore
         .getState()
@@ -292,6 +330,22 @@ async function sendWorkMessage(): Promise<void> {
     role: "assistant",
     content: `(Arrêt automatique après ${maxIterations} étapes d'outils consécutives, pour éviter une boucle infinie. Tu peux relancer une demande plus précise.)`,
   });
+}
+
+/**
+ * Bouton "Arrêter" (ChatInput.tsx). Résout immédiatement une confirmation en
+ * attente (comme un refus) — sinon la boucle resterait bloquée sur
+ * `waitForConfirmation` et ne verrait jamais `stopRequested`, qui n'est
+ * vérifié qu'entre deux étapes. Le tour en cours se termine ensuite au
+ * prochain point de contrôle plutôt qu'immédiatement (pas d'annulation
+ * réseau réelle, voir store.ts).
+ */
+export function stopAgent(): void {
+  const { pendingConfirmation } = usePinLLMStore.getState();
+  if (pendingConfirmation) {
+    resolveConfirmation(pendingConfirmation.id, false);
+  }
+  usePinLLMStore.getState().requestStop();
 }
 
 export async function sendUserMessage(userText: string): Promise<void> {

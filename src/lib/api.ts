@@ -47,7 +47,7 @@ export interface PinLLMApi {
   listApiKeyStatus(): Promise<ProviderKeyStatus[]>;
 
   listProviders(): Promise<ProviderInfo[]>;
-  setProviderBaseUrl(provider: string, baseUrl: string, name?: string): Promise<ProviderInfo>;
+  setProviderBaseUrl(provider: string, baseUrl: string): Promise<ProviderInfo>;
   listModels(provider: string): Promise<ModelInfo[]>;
   connectProviderOAuth(provider: string): Promise<void>;
   /** Ouvre le navigateur système sur la doc ou la page d'inscription du fournisseur (URL résolue côté Rust). */

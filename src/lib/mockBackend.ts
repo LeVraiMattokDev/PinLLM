@@ -250,7 +250,7 @@ const files = new Map<string, string>([
   ["notes.txt", "TODO: remplacer par un vrai workspace une fois l'app lancée via `npm run tauri dev`.\n"],
 ]);
 let history: HistoryEntry[] = [];
-const providerOverrides = new Map<string, { baseUrl?: string; name?: string }>();
+const providerOverrides = new Map<string, { baseUrl?: string }>();
 const mockActionCounts: Record<string, ActionCounts> = {};
 const mockByModel = new Map<string, ModelStat>();
 const mockTodayTokens = { input: 0, output: 0, costUsd: 0, requests: 0 };
@@ -426,12 +426,12 @@ export const mockApi: PinLLMApi = {
     return MOCK_PROVIDERS.map((p) => ({ ...p, baseUrl: providerOverrides.get(p.id)?.baseUrl ?? p.baseUrl }));
   },
 
-  async setProviderBaseUrl(provider, baseUrl, name) {
+  async setProviderBaseUrl(provider, baseUrl) {
     await delay(80);
     const def = MOCK_PROVIDERS.find((p) => p.id === provider);
     if (!def) throw { kind: "UnknownProvider", message: provider };
-    providerOverrides.set(provider, { baseUrl, name });
-    return { ...def, baseUrl: baseUrl || def.baseUrl, name: name || def.name };
+    providerOverrides.set(provider, { baseUrl });
+    return { ...def, baseUrl: baseUrl || def.baseUrl };
   },
 
   async listModels(provider) {
