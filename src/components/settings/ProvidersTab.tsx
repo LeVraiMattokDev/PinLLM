@@ -35,8 +35,8 @@ export default function ProvidersTab() {
           <div>
             <strong>Connecte TokRouter avec une seule clé API</strong>
             <p>
-              TokRouter est configuré comme un fournisseur OpenAI-compatible à l&apos;endpoint officiel. Sa clé
-              reste dans le trousseau OS et le catalogue de modèles est chargé directement depuis son API.
+              TokRouter est configuré comme un fournisseur OpenAI-compatible à l&apos;endpoint officiel. Sa
+              clé reste dans le trousseau OS et le catalogue de modèles est chargé directement depuis son API.
             </p>
           </div>
         </div>

@@ -37,7 +37,8 @@ function messageProvenance(
       : metadata?.isLocal
         ? 0
         : undefined;
-  const routedDecision = decision && decision.provider === provider && decision.model === model ? decision : null;
+  const routedDecision =
+    decision && decision.provider === provider && decision.model === model ? decision : null;
   const routed = routedDecision !== null;
   if (routedDecision?.baselineCostUsd !== undefined && actualCostUsd !== undefined) {
     void api.recordRoutingOutcome(routedDecision.baselineCostUsd, actualCostUsd).catch(() => {});
@@ -425,8 +426,7 @@ function hasUntrustedContext(): boolean {
   const lastUserIndex = state.messages.map((message) => message.role).lastIndexOf("user");
   const currentTurn = state.messages.slice(Math.max(0, lastUserIndex));
   return (
-    untrustedVault ||
-    currentTurn.some((message) => !!message.attachments?.length || message.role === "tool")
+    untrustedVault || currentTurn.some((message) => !!message.attachments?.length || message.role === "tool")
   );
 }
 
@@ -440,7 +440,8 @@ async function runTool(toolCall: ToolCall): Promise<string> {
     return `Erreur : outil inconnu "${toolCall.name}".`;
   }
 
-  const confirmationRequired = hasUntrustedContext() || (pluginTool ? true : needsConfirmation(kind, settings));
+  const confirmationRequired =
+    hasUntrustedContext() || (pluginTool ? true : needsConfirmation(kind, settings));
   const entry: ActionLogEntry = {
     id: toolCall.id,
     kind,
@@ -929,7 +930,9 @@ export async function replayAssistantMessage(
         )
       : [
           disabledContext.includes("system") ? "" : profilePrompt(settings.agentProfile),
-          !disabledContext.includes("memory") && memory.trim() ? `Memoire persistante :\n${memory.trim()}` : "",
+          !disabledContext.includes("memory") && memory.trim()
+            ? `Memoire persistante :\n${memory.trim()}`
+            : "",
           activeVaultContext(),
           disabledContext.includes("system") ? "" : soul.chat,
         ]

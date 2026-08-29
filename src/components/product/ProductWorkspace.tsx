@@ -51,10 +51,14 @@ function UsageView() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    void api.getUsageStats(30).then(setStats).catch(() => setStats(null));
+    void api
+      .getUsageStats(30)
+      .then(setStats)
+      .catch(() => setStats(null));
   }, []);
 
-  const ratio = draft.monthlyGlobal && stats ? Math.min(100, (stats.monthCostUsd / draft.monthlyGlobal) * 100) : 0;
+  const ratio =
+    draft.monthlyGlobal && stats ? Math.min(100, (stats.monthCostUsd / draft.monthlyGlobal) * 100) : 0;
 
   async function save() {
     setSaving(true);
@@ -84,15 +88,24 @@ function UsageView() {
           </small>
         </div>
         <div className="savings-comparison">
-          <p><span>Sans TokRouter</span><strong>{stats ? formatCostUsd(stats.estimatedWithoutTokRouterUsd) : "-"}</strong></p>
-          <p><span>Avec TokRouter</span><strong>{stats ? formatCostUsd(stats.actualWithTokRouterUsd) : "-"}</strong></p>
+          <p>
+            <span>Sans TokRouter</span>
+            <strong>{stats ? formatCostUsd(stats.estimatedWithoutTokRouterUsd) : "-"}</strong>
+          </p>
+          <p>
+            <span>Avec TokRouter</span>
+            <strong>{stats ? formatCostUsd(stats.actualWithTokRouterUsd) : "-"}</strong>
+          </p>
         </div>
       </div>
 
       <div className="product-columns">
         <section className="product-section">
           <div className="section-heading">
-            <div><h2>Budget mensuel</h2><p>Limites globales et comportement du routeur.</p></div>
+            <div>
+              <h2>Budget mensuel</h2>
+              <p>Limites globales et comportement du routeur.</p>
+            </div>
             {stats && <strong>{formatCostUsd(stats.monthCostUsd)}</strong>}
           </div>
           <div className="budget-progress" aria-label={`Budget utilise a ${ratio.toFixed(0)}%`}>
@@ -106,7 +119,12 @@ function UsageView() {
                 min={0}
                 step="1"
                 value={draft.monthlyGlobal ?? ""}
-                onChange={(event) => setDraft({ ...draft, monthlyGlobal: event.target.value ? Number(event.target.value) : undefined })}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    monthlyGlobal: event.target.value ? Number(event.target.value) : undefined,
+                  })
+                }
               />
             </label>
             <label>
@@ -116,7 +134,12 @@ function UsageView() {
                 min={0}
                 step="0.01"
                 value={draft.perRequestLimit ?? ""}
-                onChange={(event) => setDraft({ ...draft, perRequestLimit: event.target.value ? Number(event.target.value) : undefined })}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    perRequestLimit: event.target.value ? Number(event.target.value) : undefined,
+                  })
+                }
               />
             </label>
             <label>
@@ -133,7 +156,12 @@ function UsageView() {
               Pres du plafond
               <select
                 value={draft.nearLimitBehavior}
-                onChange={(event) => setDraft({ ...draft, nearLimitBehavior: event.target.value as BudgetPolicy["nearLimitBehavior"] })}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    nearLimitBehavior: event.target.value as BudgetPolicy["nearLimitBehavior"],
+                  })
+                }
               >
                 <option value="warn">Avertir</option>
                 <option value="preferCheap">Preferer les modeles economiques</option>
@@ -142,7 +170,9 @@ function UsageView() {
             </label>
           </div>
           <label className="quality-target">
-            <span>Minimum quality target <strong>{draft.minimumQualityTarget} / 100</strong></span>
+            <span>
+              Minimum quality target <strong>{draft.minimumQualityTarget} / 100</strong>
+            </span>
             <input
               type="range"
               min={50}
@@ -160,12 +190,33 @@ function UsageView() {
         </section>
 
         <section className="product-section">
-          <div className="section-heading"><div><h2>Ce mois-ci</h2><p>Usage reel enregistre par le backend.</p></div></div>
+          <div className="section-heading">
+            <div>
+              <h2>Ce mois-ci</h2>
+              <p>Usage reel enregistre par le backend.</p>
+            </div>
+          </div>
           <dl className="metric-list">
-            <div><dt>Requetes</dt><dd>{formatNumber(stats?.totalRequestsMonth ?? 0)}</dd></div>
-            <div><dt>Tokens</dt><dd>{formatTokenCount((stats?.month.inputTokens ?? 0) + (stats?.month.outputTokens ?? 0))}</dd></div>
-            <div><dt>Projection</dt><dd>{stats?.projectedMonthCostUsd !== undefined ? formatCostUsd(stats.projectedMonthCostUsd) : "-"}</dd></div>
-            <div><dt>Modeles non chiffres</dt><dd>{stats?.hasUnpricedModels ? "Oui" : "Non"}</dd></div>
+            <div>
+              <dt>Requetes</dt>
+              <dd>{formatNumber(stats?.totalRequestsMonth ?? 0)}</dd>
+            </div>
+            <div>
+              <dt>Tokens</dt>
+              <dd>{formatTokenCount((stats?.month.inputTokens ?? 0) + (stats?.month.outputTokens ?? 0))}</dd>
+            </div>
+            <div>
+              <dt>Projection</dt>
+              <dd>
+                {stats?.projectedMonthCostUsd !== undefined
+                  ? formatCostUsd(stats.projectedMonthCostUsd)
+                  : "-"}
+              </dd>
+            </div>
+            <div>
+              <dt>Modeles non chiffres</dt>
+              <dd>{stats?.hasUnpricedModels ? "Oui" : "Non"}</dd>
+            </div>
           </dl>
         </section>
       </div>
@@ -205,32 +256,127 @@ function ContextVaultView() {
   }
 
   const sorted = useMemo(
-    () => [...data.contextItems].sort((left, right) => Number(right.pinned) - Number(left.pinned) || right.updatedAt - left.updatedAt),
+    () =>
+      [...data.contextItems].sort(
+        (left, right) => Number(right.pinned) - Number(left.pinned) || right.updatedAt - left.updatedAt
+      ),
     [data.contextItems]
   );
 
   return (
-    <ProductPage eyebrow="Context Vault" title="Le contexte appartient a PinLLM" description="Memoire, documents et preferences restent independants du provider choisi.">
+    <ProductPage
+      eyebrow="Context Vault"
+      title="Le contexte appartient a PinLLM"
+      description="Memoire, documents et preferences restent independants du provider choisi."
+    >
       <div className="product-columns vault-layout">
         <section className="product-section compact-form">
           <h2>Ajouter une source</h2>
-          <label>Type<select value={kind} onChange={(event) => setKind(event.target.value)}><option value="memory">Memoire</option><option value="project">Projet</option><option value="document">Document</option><option value="instruction">Instruction</option><option value="preference">Preference</option><option value="snippet">Snippet</option><option value="source">Source</option></select></label>
-          <label>Titre<input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Preferences de developpement" /></label>
-          <label>Contenu<textarea rows={8} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Informations a injecter lorsque cette source est active" /></label>
-          <button type="button" className="btn btn-primary" onClick={() => void add()} disabled={!title.trim() || !content.trim()}>Ajouter au Vault</button>
-          <p className="security-note">Les documents et sources externes sont marques comme non fiables lors de l'injection afin de limiter la prompt injection.</p>
+          <label>
+            Type
+            <select value={kind} onChange={(event) => setKind(event.target.value)}>
+              <option value="memory">Memoire</option>
+              <option value="project">Projet</option>
+              <option value="document">Document</option>
+              <option value="instruction">Instruction</option>
+              <option value="preference">Preference</option>
+              <option value="snippet">Snippet</option>
+              <option value="source">Source</option>
+            </select>
+          </label>
+          <label>
+            Titre
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Preferences de developpement"
+            />
+          </label>
+          <label>
+            Contenu
+            <textarea
+              rows={8}
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+              placeholder="Informations a injecter lorsque cette source est active"
+            />
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void add()}
+            disabled={!title.trim() || !content.trim()}
+          >
+            Ajouter au Vault
+          </button>
+          <p className="security-note">
+            Les documents et sources externes sont marques comme non fiables lors de l'injection afin de
+            limiter la prompt injection.
+          </p>
         </section>
         <section className="product-section">
-          <div className="section-heading"><div><h2>Sources</h2><p>{sorted.filter((item) => item.enabled).length} actives sur {sorted.length}</p></div></div>
+          <div className="section-heading">
+            <div>
+              <h2>Sources</h2>
+              <p>
+                {sorted.filter((item) => item.enabled).length} actives sur {sorted.length}
+              </p>
+            </div>
+          </div>
           <div className="item-list">
-            {sorted.length === 0 && <div className="product-empty">Aucune source. La memoire historique reste disponible dans Settings.</div>}
+            {sorted.length === 0 && (
+              <div className="product-empty">
+                Aucune source. La memoire historique reste disponible dans Settings.
+              </div>
+            )}
             {sorted.map((item) => (
               <article className={`product-item ${item.enabled ? "" : "muted"}`} key={item.id}>
-                <div className="product-item-main"><span className="item-kicker">{item.kind} · {item.sourceTrust === "untrusted" ? "non fiable" : "fiable"}</span><h3>{item.title}</h3><p>{item.content.slice(0, 180)}{item.content.length > 180 ? "..." : ""}</p></div>
+                <div className="product-item-main">
+                  <span className="item-kicker">
+                    {item.kind} · {item.sourceTrust === "untrusted" ? "non fiable" : "fiable"}
+                  </span>
+                  <h3>{item.title}</h3>
+                  <p>
+                    {item.content.slice(0, 180)}
+                    {item.content.length > 180 ? "..." : ""}
+                  </p>
+                </div>
                 <div className="item-actions">
-                  <button type="button" onClick={() => void update(data.contextItems.map((entry) => entry.id === item.id ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() } : entry))}>{item.enabled ? "Desactiver" : "Activer"}</button>
-                  <button type="button" onClick={() => void update(data.contextItems.map((entry) => entry.id === item.id ? { ...entry, pinned: !entry.pinned, updatedAt: Date.now() } : entry))}>{item.pinned ? "Depingler" : "Epingler"}</button>
-                  <button type="button" className="danger-link" onClick={() => void update(data.contextItems.filter((entry) => entry.id !== item.id))}>Supprimer</button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void update(
+                        data.contextItems.map((entry) =>
+                          entry.id === item.id
+                            ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() }
+                            : entry
+                        )
+                      )
+                    }
+                  >
+                    {item.enabled ? "Desactiver" : "Activer"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void update(
+                        data.contextItems.map((entry) =>
+                          entry.id === item.id
+                            ? { ...entry, pinned: !entry.pinned, updatedAt: Date.now() }
+                            : entry
+                        )
+                      )
+                    }
+                  >
+                    {item.pinned ? "Depingler" : "Epingler"}
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-link"
+                    onClick={() => void update(data.contextItems.filter((entry) => entry.id !== item.id))}
+                  >
+                    Supprimer
+                  </button>
                 </div>
               </article>
             ))}
@@ -254,17 +400,124 @@ function SkillsView() {
   async function add() {
     if (!name.trim() || !instructions.trim()) return;
     const now = Date.now();
-    await update([{
-      id: crypto.randomUUID(), name: name.trim(), description: description.trim(), systemPrompt: "", instructions: instructions.trim(), tools: [], mcpServerIds: [], contextItemIds: [], recommendedRoutingProfile: "auto", fallbacks: [], enabled: true, createdAt: now, updatedAt: now,
-    }, ...data.skills]);
-    setName(""); setDescription(""); setInstructions("");
+    await update([
+      {
+        id: crypto.randomUUID(),
+        name: name.trim(),
+        description: description.trim(),
+        systemPrompt: "",
+        instructions: instructions.trim(),
+        tools: [],
+        mcpServerIds: [],
+        contextItemIds: [],
+        recommendedRoutingProfile: "auto",
+        fallbacks: [],
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...data.skills,
+    ]);
+    setName("");
+    setDescription("");
+    setInstructions("");
   }
 
   return (
-    <ProductPage eyebrow="Skills" title="Des assistants portables entre providers" description="Une Skill assemble instructions, contexte, outils, MCP et recommandation de routing sans dependre d'un modele precis.">
+    <ProductPage
+      eyebrow="Skills"
+      title="Des assistants portables entre providers"
+      description="Une Skill assemble instructions, contexte, outils, MCP et recommandation de routing sans dependre d'un modele precis."
+    >
       <div className="product-columns">
-        <section className="product-section compact-form"><h2>Nouvelle Skill</h2><label>Nom<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Senior Java Developer" /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} /></label><label>Instructions<textarea rows={8} value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label><button type="button" className="btn btn-primary" onClick={() => void add()}>Creer la Skill</button></section>
-        <section className="product-section"><div className="section-heading"><div><h2>Bibliotheque</h2><p>Architecture prete pour un futur PinStore.</p></div></div><div className="item-list">{data.skills.length === 0 && <div className="product-empty">Aucune Skill creee.</div>}{data.skills.map((skill) => <article className={`product-item ${skill.enabled ? "" : "muted"}`} key={skill.id}><div className="product-item-main"><span className="item-kicker">{skill.recommendedRoutingProfile ?? "auto"} · provider agnostic</span><h3>{skill.name}</h3><p>{skill.description || skill.instructions.slice(0, 180)}</p></div><div className="item-actions"><button type="button" onClick={() => void update(data.skills.map((entry) => entry.id === skill.id ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() } : entry))}>{skill.enabled ? "Desactiver" : "Activer"}</button><button type="button" onClick={() => void update([{ ...skill, id: crypto.randomUUID(), name: `${skill.name} copie`, createdAt: Date.now(), updatedAt: Date.now() }, ...data.skills])}>Dupliquer</button><button type="button" className="danger-link" onClick={() => void update(data.skills.filter((entry) => entry.id !== skill.id))}>Supprimer</button></div></article>)}</div></section>
+        <section className="product-section compact-form">
+          <h2>Nouvelle Skill</h2>
+          <label>
+            Nom
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Senior Java Developer"
+            />
+          </label>
+          <label>
+            Description
+            <input value={description} onChange={(event) => setDescription(event.target.value)} />
+          </label>
+          <label>
+            Instructions
+            <textarea
+              rows={8}
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+            />
+          </label>
+          <button type="button" className="btn btn-primary" onClick={() => void add()}>
+            Creer la Skill
+          </button>
+        </section>
+        <section className="product-section">
+          <div className="section-heading">
+            <div>
+              <h2>Bibliotheque</h2>
+              <p>Architecture prete pour un futur PinStore.</p>
+            </div>
+          </div>
+          <div className="item-list">
+            {data.skills.length === 0 && <div className="product-empty">Aucune Skill creee.</div>}
+            {data.skills.map((skill) => (
+              <article className={`product-item ${skill.enabled ? "" : "muted"}`} key={skill.id}>
+                <div className="product-item-main">
+                  <span className="item-kicker">
+                    {skill.recommendedRoutingProfile ?? "auto"} · provider agnostic
+                  </span>
+                  <h3>{skill.name}</h3>
+                  <p>{skill.description || skill.instructions.slice(0, 180)}</p>
+                </div>
+                <div className="item-actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void update(
+                        data.skills.map((entry) =>
+                          entry.id === skill.id
+                            ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() }
+                            : entry
+                        )
+                      )
+                    }
+                  >
+                    {skill.enabled ? "Desactiver" : "Activer"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void update([
+                        {
+                          ...skill,
+                          id: crypto.randomUUID(),
+                          name: `${skill.name} copie`,
+                          createdAt: Date.now(),
+                          updatedAt: Date.now(),
+                        },
+                        ...data.skills,
+                      ])
+                    }
+                  >
+                    Dupliquer
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-link"
+                    onClick={() => void update(data.skills.filter((entry) => entry.id !== skill.id))}
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       </div>
     </ProductPage>
   );
@@ -282,13 +535,105 @@ function IntegrationsView() {
 
   async function add() {
     if (!name.trim() || !endpoint.trim()) return;
-    const server: McpServerDefinition = { id: crypto.randomUUID(), name: name.trim(), enabled: false, transport, command: transport === "stdio" ? endpoint.trim() : undefined, args: [], url: transport === "http" ? endpoint.trim() : undefined, credentialRefs: {}, permissions: ["tools:list"], workspaceIds: [], status: "untested" };
-    await update([server, ...data.mcpServers]); setName(""); setEndpoint("");
+    const server: McpServerDefinition = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      enabled: false,
+      transport,
+      command: transport === "stdio" ? endpoint.trim() : undefined,
+      args: [],
+      url: transport === "http" ? endpoint.trim() : undefined,
+      credentialRefs: {},
+      permissions: ["tools:list"],
+      workspaceIds: [],
+      status: "untested",
+    };
+    await update([server, ...data.mcpServers]);
+    setName("");
+    setEndpoint("");
   }
 
   return (
-    <ProductPage eyebrow="Integrations / MCP" title="Des outils explicites, limites et inspectables" description="Les configurations sont persistees localement. L'execution MCP sera activee seulement apres validation du transport et des permissions.">
-      <div className="product-columns"><section className="product-section compact-form"><h2>Ajouter un serveur MCP</h2><label>Nom<input value={name} onChange={(event) => setName(event.target.value)} placeholder="GitHub" /></label><label>Transport<select value={transport} onChange={(event) => setTransport(event.target.value as McpServerDefinition["transport"])}><option value="stdio">Commande locale (stdio)</option><option value="http">HTTP</option></select></label><label>{transport === "stdio" ? "Commande" : "URL"}<input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder={transport === "stdio" ? "npx -y @example/mcp" : "https://mcp.example.com"} /></label><button type="button" className="btn btn-primary" onClick={() => void add()}>Enregistrer sans activer</button><p className="security-note">Aucun credential n'est accepte dans ce formulaire. Les futures references de secrets utiliseront le trousseau natif.</p></section><section className="product-section"><div className="section-heading"><div><h2>Serveurs</h2><p>Activation bloquee tant que le runtime MCP n'est pas connecte.</p></div></div><div className="item-list">{data.mcpServers.length === 0 && <div className="product-empty">Aucun serveur MCP configure.</div>}{data.mcpServers.map((server) => <article className="product-item" key={server.id}><div className="product-item-main"><span className="item-kicker">{server.transport} · {server.status}</span><h3>{server.name}</h3><p>{server.command ?? server.url}</p><div className="permission-list">{server.permissions.map((permission) => <span key={permission}>{permission}</span>)}</div></div><div className="item-actions"><button type="button" disabled title="Runtime MCP non connecte">Tester</button><button type="button" className="danger-link" onClick={() => void update(data.mcpServers.filter((entry) => entry.id !== server.id))}>Supprimer</button></div></article>)}</div></section></div>
+    <ProductPage
+      eyebrow="Integrations / MCP"
+      title="Des outils explicites, limites et inspectables"
+      description="Les configurations sont persistees localement. L'execution MCP sera activee seulement apres validation du transport et des permissions."
+    >
+      <div className="product-columns">
+        <section className="product-section compact-form">
+          <h2>Ajouter un serveur MCP</h2>
+          <label>
+            Nom
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="GitHub" />
+          </label>
+          <label>
+            Transport
+            <select
+              value={transport}
+              onChange={(event) => setTransport(event.target.value as McpServerDefinition["transport"])}
+            >
+              <option value="stdio">Commande locale (stdio)</option>
+              <option value="http">HTTP</option>
+            </select>
+          </label>
+          <label>
+            {transport === "stdio" ? "Commande" : "URL"}
+            <input
+              value={endpoint}
+              onChange={(event) => setEndpoint(event.target.value)}
+              placeholder={transport === "stdio" ? "npx -y @example/mcp" : "https://mcp.example.com"}
+            />
+          </label>
+          <button type="button" className="btn btn-primary" onClick={() => void add()}>
+            Enregistrer sans activer
+          </button>
+          <p className="security-note">
+            Aucun credential n'est accepte dans ce formulaire. Les futures references de secrets utiliseront
+            le trousseau natif.
+          </p>
+        </section>
+        <section className="product-section">
+          <div className="section-heading">
+            <div>
+              <h2>Serveurs</h2>
+              <p>Activation bloquee tant que le runtime MCP n'est pas connecte.</p>
+            </div>
+          </div>
+          <div className="item-list">
+            {data.mcpServers.length === 0 && (
+              <div className="product-empty">Aucun serveur MCP configure.</div>
+            )}
+            {data.mcpServers.map((server) => (
+              <article className="product-item" key={server.id}>
+                <div className="product-item-main">
+                  <span className="item-kicker">
+                    {server.transport} · {server.status}
+                  </span>
+                  <h3>{server.name}</h3>
+                  <p>{server.command ?? server.url}</p>
+                  <div className="permission-list">
+                    {server.permissions.map((permission) => (
+                      <span key={permission}>{permission}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="item-actions">
+                  <button type="button" disabled title="Runtime MCP non connecte">
+                    Tester
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-link"
+                    onClick={() => void update(data.mcpServers.filter((entry) => entry.id !== server.id))}
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
     </ProductPage>
   );
 }
@@ -299,7 +644,16 @@ function WorkspacesView() {
 
   async function registerCurrent() {
     if (!workspace || data.workspaces.some((item) => item.root === workspace.root)) return;
-    const policy: WorkspacePolicy = { id: crypto.randomUUID(), name: workspace.name, root: workspace.root, role: "owner", allowedProviders: [], allowedModels: [], skillIds: [], mcpServerIds: [] };
+    const policy: WorkspacePolicy = {
+      id: crypto.randomUUID(),
+      name: workspace.name,
+      root: workspace.root,
+      role: "owner",
+      allowedProviders: [],
+      allowedModels: [],
+      skillIds: [],
+      mcpServerIds: [],
+    };
     await persistProductData({ ...data, workspaces: [policy, ...data.workspaces] });
   }
 
@@ -308,17 +662,105 @@ function WorkspacesView() {
   }
 
   return (
-    <ProductPage eyebrow="Workspaces" title="Projets, politiques et contexte" description="Les workspaces locaux sont reels. Le partage equipe et les roles multi-utilisateurs attendent un backend tenant-aware.">
-      <section className="product-section"><div className="section-heading"><div><h2>Workspaces locaux</h2><p>Chaque politique pourra lier budgets, modeles, Skills et MCP.</p></div>{workspace && <button type="button" className="btn btn-primary" onClick={() => void registerCurrent()}>Ajouter le workspace actif</button>}</div><div className="workspace-table"><div className="workspace-row workspace-row-head"><span>Nom</span><span>Role</span><span>Modeles</span><span>Integrations</span></div>{data.workspaces.map((item) => <div className="workspace-row" key={item.id}><span><strong>{item.name}</strong><small>{item.root}</small></span><span className="role-badge">{item.role}</span><span>{item.allowedModels.length || "Tous"}</span><span>{item.mcpServerIds.length}</span></div>)}{data.workspaces.length === 0 && <div className="product-empty">Aucun workspace enregistre dans la couche produit.</div>}</div></section>
-      <section className="product-section privacy-mode-section">
-        <div className="section-heading"><div><h2>Privacy Mode</h2><p>Les libelles decrivent les capacites reelles de cette edition.</p></div></div>
-        <div className="privacy-mode-grid">
-          <button type="button" className={data.privacyMode === "cloud" ? "active" : ""} onClick={() => void setPrivacyMode("cloud")}><strong>Cloud</strong><span>Mode reserve a une future synchronisation. Aucune synchronisation PinStudio n'est active aujourd'hui.</span></button>
-          <button type="button" className={data.privacyMode === "private" ? "active" : ""} onClick={() => void setPrivacyMode("private")}><strong>Private</strong><span>Historique local. Les prompts transitent directement vers le provider choisi.</span></button>
-          <button type="button" className={data.privacyMode === "local" ? "active" : ""} onClick={() => void setPrivacyMode("local")}><strong>Local</strong><span>Historique, Vault et index locaux. Un modele cloud recoit toujours le contexte necessaire a la requete.</span></button>
+    <ProductPage
+      eyebrow="Workspaces"
+      title="Projets, politiques et contexte"
+      description="Les workspaces locaux sont reels. Le partage equipe et les roles multi-utilisateurs attendent un backend tenant-aware."
+    >
+      <section className="product-section">
+        <div className="section-heading">
+          <div>
+            <h2>Workspaces locaux</h2>
+            <p>Chaque politique pourra lier budgets, modeles, Skills et MCP.</p>
+          </div>
+          {workspace && (
+            <button type="button" className="btn btn-primary" onClick={() => void registerCurrent()}>
+              Ajouter le workspace actif
+            </button>
+          )}
+        </div>
+        <div className="workspace-table">
+          <div className="workspace-row workspace-row-head">
+            <span>Nom</span>
+            <span>Role</span>
+            <span>Modeles</span>
+            <span>Integrations</span>
+          </div>
+          {data.workspaces.map((item) => (
+            <div className="workspace-row" key={item.id}>
+              <span>
+                <strong>{item.name}</strong>
+                <small>{item.root}</small>
+              </span>
+              <span className="role-badge">{item.role}</span>
+              <span>{item.allowedModels.length || "Tous"}</span>
+              <span>{item.mcpServerIds.length}</span>
+            </div>
+          ))}
+          {data.workspaces.length === 0 && (
+            <div className="product-empty">Aucun workspace enregistre dans la couche produit.</div>
+          )}
         </div>
       </section>
-      <section className="privacy-inspector"><div><span>Privacy Inspector</span><strong>Your device</strong></div><i aria-hidden="true">→</i><div><span>Routing</span><strong>{data.privacyMode === "local" ? "TokRouter local policy" : "TokRouter"}</strong></div><i aria-hidden="true">→</i><div><span>Provider</span><strong>Selon la decision Auto</strong></div><p>Stored by PinStudio: aucune synchronisation serveur n'est implementee dans cette edition desktop.</p></section>
+      <section className="product-section privacy-mode-section">
+        <div className="section-heading">
+          <div>
+            <h2>Privacy Mode</h2>
+            <p>Les libelles decrivent les capacites reelles de cette edition.</p>
+          </div>
+        </div>
+        <div className="privacy-mode-grid">
+          <button
+            type="button"
+            className={data.privacyMode === "cloud" ? "active" : ""}
+            onClick={() => void setPrivacyMode("cloud")}
+          >
+            <strong>Cloud</strong>
+            <span>
+              Mode reserve a une future synchronisation. Aucune synchronisation PinStudio n'est active
+              aujourd'hui.
+            </span>
+          </button>
+          <button
+            type="button"
+            className={data.privacyMode === "private" ? "active" : ""}
+            onClick={() => void setPrivacyMode("private")}
+          >
+            <strong>Private</strong>
+            <span>Historique local. Les prompts transitent directement vers le provider choisi.</span>
+          </button>
+          <button
+            type="button"
+            className={data.privacyMode === "local" ? "active" : ""}
+            onClick={() => void setPrivacyMode("local")}
+          >
+            <strong>Local</strong>
+            <span>
+              Historique, Vault et index locaux. Un modele cloud recoit toujours le contexte necessaire a la
+              requete.
+            </span>
+          </button>
+        </div>
+      </section>
+      <section className="privacy-inspector">
+        <div>
+          <span>Privacy Inspector</span>
+          <strong>Your device</strong>
+        </div>
+        <i aria-hidden="true">→</i>
+        <div>
+          <span>Routing</span>
+          <strong>{data.privacyMode === "local" ? "TokRouter local policy" : "TokRouter"}</strong>
+        </div>
+        <i aria-hidden="true">→</i>
+        <div>
+          <span>Provider</span>
+          <strong>Selon la decision Auto</strong>
+        </div>
+        <p>
+          Stored by PinStudio: aucune synchronisation serveur n'est implementee dans cette edition desktop.
+        </p>
+      </section>
     </ProductPage>
   );
 }

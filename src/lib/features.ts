@@ -33,13 +33,7 @@ const PRO = new Set<ProductFeature>([
   "skills",
   "advancedAnalytics",
 ]);
-const TEAM = new Set<ProductFeature>([
-  ...PRO,
-  "sharedWorkspaces",
-  "roles",
-  "sharedBudgets",
-  "auditLogs",
-]);
+const TEAM = new Set<ProductFeature>([...PRO, "sharedWorkspaces", "roles", "sharedBudgets", "auditLogs"]);
 
 export function editionFromLicense(license: LicenseStatus): Edition {
   if (license.edition === "team") return "team";

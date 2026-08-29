@@ -98,7 +98,9 @@ export default function App() {
         setSettings(settings);
         const defaultMode = settings.defaultMode;
         const initialMode =
-          defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work" ? defaultMode : "work";
+          defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work"
+            ? defaultMode
+            : "work";
         setMode(initialMode);
         setProductArea(initialMode === "work" ? "pincode" : "chat");
 

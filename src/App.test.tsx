@@ -94,12 +94,15 @@ describe("App startup mode", () => {
     ["chat", "work", "chat"],
     ["work", "compare", "pincode"],
     ["compare", "chat", "chat"],
-  ] as const)("applique le mode %s sauvegardé au lancement", async (defaultMode, initialMode, expectedArea) => {
-    await bootWith(defaultMode, initialMode);
+  ] as const)(
+    "applique le mode %s sauvegardé au lancement",
+    async (defaultMode, initialMode, expectedArea) => {
+      await bootWith(defaultMode, initialMode);
 
-    expect(usePinLLMStore.getState().mode).toBe(defaultMode);
-    expect(usePinLLMStore.getState().productArea).toBe(expectedArea);
-  });
+      expect(usePinLLMStore.getState().mode).toBe(defaultMode);
+      expect(usePinLLMStore.getState().productArea).toBe(expectedArea);
+    }
+  );
 
   it("retombe sur Work lorsque aucun mode par défaut n'est sauvegardé", async () => {
     await bootWith(null, "compare");

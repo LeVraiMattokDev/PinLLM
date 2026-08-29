@@ -5,14 +5,7 @@ import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
 import { errorMessage } from "@/types";
 import BudgetIndicator from "./BudgetIndicator";
 import pinLlmLogo from "@/assets/pinllm-logo.png";
-import {
-  IconChat,
-  IconFolder,
-  IconHistory,
-  IconSettings,
-  IconStats,
-  IconWork,
-} from "@/components/icons";
+import { IconChat, IconFolder, IconHistory, IconSettings, IconStats, IconWork } from "@/components/icons";
 
 const ROUTING_OPTIONS = [
   { id: "auto", label: "Auto", hint: "TokRouter choisit" },
@@ -279,7 +272,10 @@ export default function TitleBar() {
         </div>
       )}
 
-      <div className={`provider-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={providerMenuRef}>
+      <div
+        className={`provider-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`}
+        ref={providerMenuRef}
+      >
         <button
           type="button"
           className="provider-select-trigger"
@@ -313,7 +309,10 @@ export default function TitleBar() {
         )}
       </div>
 
-      <div className={`model-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={modelMenuRef}>
+      <div
+        className={`model-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`}
+        ref={modelMenuRef}
+      >
         <input
           className={`select-inline${modelsError ? " select-inline-error" : ""}`}
           role="combobox"
@@ -357,7 +356,9 @@ export default function TitleBar() {
                 }}
               >
                 <span>{item.label}</span>
-                {settings.favoriteModels.includes(`${provider}:${item.id}`) && <span aria-hidden="true">★</span>}
+                {settings.favoriteModels.includes(`${provider}:${item.id}`) && (
+                  <span aria-hidden="true">★</span>
+                )}
               </button>
             ))}
           </div>

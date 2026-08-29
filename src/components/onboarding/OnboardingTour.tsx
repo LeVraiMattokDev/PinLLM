@@ -19,10 +19,11 @@ const SLIDES: Slide[] = [
       <>
         <p>
           Un agent IA de bureau <strong>BYOK</strong> (bring your own key) : ta propre clé API, chez le
-          fournisseur de ton choix — OpenAI, Anthropic, Google, Mistral, Ollama en local… 14 au total.
+          fournisseur de ton choix : OpenAI, Anthropic, Google, Mistral, TokRouter ou Ollama en local.
         </p>
         <p>
-          Rien ne transite par un serveur intermédiaire : tes appels vont directement chez le fournisseur.
+          Tes appels vont au fournisseur sélectionné. Avec TokRouter, les requêtes transitent par son service
+          de routing avant d&apos;atteindre le modèle choisi.
         </p>
       </>
     ),

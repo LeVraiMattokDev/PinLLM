@@ -54,19 +54,39 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
         <details className="message-provenance">
           <summary>
             <span>{message.provenance.routed ? "Auto Model" : "Model"}</span>
-            <strong>{message.provenance.provider} / {message.provenance.model}</strong>
+            <strong>
+              {message.provenance.provider} / {message.provenance.model}
+            </strong>
             {message.provenance.actualCostUsd !== undefined && (
               <span>${message.provenance.actualCostUsd.toFixed(4)}</span>
             )}
           </summary>
           <div className="provenance-grid">
-            <span>Provider<strong>{message.provenance.provider}</strong></span>
-            <span>Model<strong>{message.provenance.model}</strong></span>
-            <span>Tokens<strong>{(message.provenance.inputTokens ?? 0) + (message.provenance.outputTokens ?? 0)}</strong></span>
-            <span>Confidence<strong>{message.provenance.confidence !== undefined ? `${message.provenance.confidence}%` : "Manual"}</strong></span>
+            <span>
+              Provider<strong>{message.provenance.provider}</strong>
+            </span>
+            <span>
+              Model<strong>{message.provenance.model}</strong>
+            </span>
+            <span>
+              Tokens
+              <strong>
+                {(message.provenance.inputTokens ?? 0) + (message.provenance.outputTokens ?? 0)}
+              </strong>
+            </span>
+            <span>
+              Confidence
+              <strong>
+                {message.provenance.confidence !== undefined ? `${message.provenance.confidence}%` : "Manual"}
+              </strong>
+            </span>
           </div>
           {!!message.provenance.reasons?.length && (
-            <ul>{message.provenance.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+            <ul>
+              {message.provenance.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
           )}
           {!!message.provenance.alternatives?.length && (
             <p>Alternatives: {message.provenance.alternatives.join(", ")}</p>
@@ -93,13 +113,17 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
               <select value={replayTarget} onChange={(event) => setReplayTarget(event.target.value)}>
                 <option value="">Choisir un modele</option>
                 {availableModels.map((candidate) => (
-                  <option key={`${candidate.provider}:${candidate.id}`} value={`${candidate.provider}\n${candidate.id}`}>
+                  <option
+                    key={`${candidate.provider}:${candidate.id}`}
+                    value={`${candidate.provider}\n${candidate.id}`}
+                  >
                     {candidate.provider} / {candidate.label}
                   </option>
                 ))}
               </select>
               <span className="replay-estimate">
-                Estimated extra cost: {replayEstimate !== undefined ? `$${replayEstimate.toFixed(3)}` : "unknown"}
+                Estimated extra cost:{" "}
+                {replayEstimate !== undefined ? `$${replayEstimate.toFixed(3)}` : "unknown"}
               </span>
               <button
                 type="button"
@@ -107,9 +131,10 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
                 onClick={() => {
                   const [targetProvider, targetModel] = replayTarget.split("\n", 2);
                   setReplayError(null);
-                  void replayAssistantMessage(message, { provider: targetProvider, model: targetModel }).catch(
-                    (error) => setReplayError(String(error))
-                  );
+                  void replayAssistantMessage(message, {
+                    provider: targetProvider,
+                    model: targetModel,
+                  }).catch((error) => setReplayError(String(error)));
                 }}
               >
                 Replay

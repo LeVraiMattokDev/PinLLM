@@ -77,9 +77,15 @@ export default function AppSidebar() {
       </nav>
 
       <div className="sidebar-footer">
-        <button type="button" onClick={() => setArea("usage")}>Models</button>
-        <button type="button" onClick={() => setSettingsOpen(true)}>Settings</button>
-        <button type="button" onClick={() => setSettingsOpen(true)}>Account</button>
+        <button type="button" onClick={() => setArea("usage")}>
+          Models
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          Settings
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          Account
+        </button>
       </div>
     </aside>
   );

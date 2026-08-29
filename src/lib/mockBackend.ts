@@ -588,7 +588,8 @@ export const mockApi: PinLLMApi = {
       model.isLocal
         ? 0
         : model.inputCostPer1m !== undefined && model.outputCostPer1m !== undefined
-          ? (request.contextTokens / 1_000_000) * model.inputCostPer1m + (1_200 / 1_000_000) * model.outputCostPer1m
+          ? (request.contextTokens / 1_000_000) * model.inputCostPer1m +
+            (1_200 / 1_000_000) * model.outputCostPer1m
           : undefined;
     const ranked = [...candidates].sort((left, right) => {
       const qualityPenaltyLeft = Math.max(0, request.minimumQualityTarget - (left.qualityScore ?? 0)) * 100;

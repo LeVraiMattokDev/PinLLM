@@ -5,9 +5,7 @@
   "plugins": {
     "updater": {
       "pubkey": "__TAURI_UPDATER_PUBLIC_KEY__",
-      "endpoints": [
-        "https://github.com/LeVraiMattokDev/PinLLM/releases/latest/download/latest.json"
-      ]
+      "endpoints": ["https://github.com/LeVraiMattokDev/PinLLM/releases/latest/download/latest.json"]
     }
   }
 }

@@ -43,7 +43,10 @@ export default function ChatView() {
     if (!agentRunning) return;
     const startedAt = Date.now();
     const resetTimer = window.setTimeout(() => setElapsedSeconds(0), 0);
-    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1_000);
+    const timer = window.setInterval(
+      () => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)),
+      1_000
+    );
     return () => {
       window.clearTimeout(resetTimer);
       window.clearInterval(timer);
@@ -66,9 +69,7 @@ export default function ChatView() {
   function applyCouncilPreset(preset: "quick" | "expert" | "code") {
     const eligible = availableModels.filter((item) => (item.qualityScore ?? 0) >= qualityTarget);
     const priced = (candidate: ModelInfo) =>
-      candidate.isLocal
-        ? 0
-        : (candidate.inputCostPer1m ?? 1_000) + (candidate.outputCostPer1m ?? 1_000);
+      candidate.isLocal ? 0 : (candidate.inputCostPer1m ?? 1_000) + (candidate.outputCostPer1m ?? 1_000);
     const sorted = [...(eligible.length >= 3 ? eligible : availableModels)].sort((left, right) => {
       if (preset === "quick") {
         return priced(left) - priced(right) || (right.speedScore ?? 0) - (left.speedScore ?? 0);
@@ -120,7 +121,9 @@ export default function ChatView() {
     <div className="chat-panel">
       <div className="chat-context-bar">
         <div>
-          <button type="button" onClick={() => setContextOpen(true)}>View Context</button>
+          <button type="button" onClick={() => setContextOpen(true)}>
+            View Context
+          </button>
           <span>
             {mode === "work" ? "PinCode environment" : mode === "compare" ? "Council mode" : "Universal chat"}
           </span>
@@ -132,11 +135,18 @@ export default function ChatView() {
         </div>
         {mode === "compare" && (
           <div className="council-presets">
-            <button type="button" onClick={() => applyCouncilPreset("quick")}>Quick Council</button>
-            <button type="button" onClick={() => applyCouncilPreset("expert")}>Expert Council</button>
-            <button type="button" onClick={() => applyCouncilPreset("code")}>Code Review</button>
+            <button type="button" onClick={() => applyCouncilPreset("quick")}>
+              Quick Council
+            </button>
+            <button type="button" onClick={() => applyCouncilPreset("expert")}>
+              Expert Council
+            </button>
+            <button type="button" onClick={() => applyCouncilPreset("code")}>
+              Code Review
+            </button>
             <span>
-              {councilTargets.length} models · estimated {councilEstimate > 0 ? `$${councilEstimate.toFixed(3)}` : "cost unknown"}
+              {councilTargets.length} models · estimated{" "}
+              {councilEstimate > 0 ? `$${councilEstimate.toFixed(3)}` : "cost unknown"}
             </span>
           </div>
         )}
@@ -146,7 +156,11 @@ export default function ChatView() {
         {visible.length === 0 ? (
           <div className="chat-empty">
             <h2>
-              {mode === "compare" ? "Start a Council" : mode === "work" ? "Ask PinCode" : "How can PinLLM help?"}
+              {mode === "compare"
+                ? "Start a Council"
+                : mode === "work"
+                  ? "Ask PinCode"
+                  : "How can PinLLM help?"}
             </h2>
             <p>
               {mode === "compare"

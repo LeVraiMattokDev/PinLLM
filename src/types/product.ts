@@ -44,7 +44,16 @@ export type PrivacyMode = "cloud" | "private" | "local";
 export interface ContextVaultItem {
   id: string;
   title: string;
-  kind: "memory" | "project" | "document" | "instruction" | "preference" | "snippet" | "source" | "conversation" | string;
+  kind:
+    | "memory"
+    | "project"
+    | "document"
+    | "instruction"
+    | "preference"
+    | "snippet"
+    | "source"
+    | "conversation"
+    | string;
   content: string;
   enabled: boolean;
   pinned: boolean;
@@ -140,13 +149,7 @@ export const DEFAULT_PRODUCT_DATA: ProductData = {
 };
 
 export type ProductArea =
-  | "chat"
-  | "pincode"
-  | "workspaces"
-  | "contextVault"
-  | "skills"
-  | "integrations"
-  | "usage";
+  "chat" | "pincode" | "workspaces" | "contextVault" | "skills" | "integrations" | "usage";
 
 export interface ContextCategory {
   id: string;

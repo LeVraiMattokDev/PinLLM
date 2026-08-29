@@ -62,12 +62,12 @@ Migration de sécurité:
 
 ## Nouvelles commandes Tauri
 
-| Commande | Fonction |
-| --- | --- |
-| `list_available_models` | Découvre en parallèle les modèles des providers utilisables |
-| `route_model` | Produit une décision Auto explicable et applique les budgets |
-| `get_product_data` | Charge Vault, Skills, MCP, workspaces et budget |
-| `save_product_data` | Valide et persiste les données produit |
+| Commande                 | Fonction                                                        |
+| ------------------------ | --------------------------------------------------------------- |
+| `list_available_models`  | Découvre en parallèle les modèles des providers utilisables     |
+| `route_model`            | Produit une décision Auto explicable et applique les budgets    |
+| `get_product_data`       | Charge Vault, Skills, MCP, workspaces et budget                 |
+| `save_product_data`      | Valide et persiste les données produit                          |
 | `record_routing_outcome` | Enregistre le coût de référence, le coût routé et les économies |
 
 Les commandes existantes de chat, fichiers, shell, Git, conversations, providers, mémoire, plugins et tâches restent disponibles.
@@ -172,19 +172,19 @@ Le rapport initial est conservé dans `docs/CODEX_SECURITY_REPORT.md`.
 
 Corrections appliquées après le snapshot du scan:
 
-| Constat | État |
-| --- | --- |
-| Override provider importé pouvant détourner une clé BYOK | Corrigé |
-| Recherche récursive suivant un lien hors workspace | Corrigé |
-| `.pinllm` pouvant être un lien externe | Corrigé |
-| Import pouvant activer `autoApproveShell` | Corrigé |
-| Plugin contrôlant son propre booléen de confirmation | Corrigé |
-| Plugin sans timeout ou limite de sortie | Corrigé |
-| `read_file_range` sans limite de taille | Corrigé |
-| Réponses provider sans limite de transport | Corrigé |
-| Clé de licence en clair | Corrigé avec migration keyring |
-| Erreur réseau de licence pouvant contenir l'URL | Corrigé par erreur dédiée et redigée |
-| Prompt injection pouvant enchaîner des outils | Renforcé: tout contexte non fiable force une confirmation |
+| Constat                                                  | État                                                      |
+| -------------------------------------------------------- | --------------------------------------------------------- |
+| Override provider importé pouvant détourner une clé BYOK | Corrigé                                                   |
+| Recherche récursive suivant un lien hors workspace       | Corrigé                                                   |
+| `.pinllm` pouvant être un lien externe                   | Corrigé                                                   |
+| Import pouvant activer `autoApproveShell`                | Corrigé                                                   |
+| Plugin contrôlant son propre booléen de confirmation     | Corrigé                                                   |
+| Plugin sans timeout ou limite de sortie                  | Corrigé                                                   |
+| `read_file_range` sans limite de taille                  | Corrigé                                                   |
+| Réponses provider sans limite de transport               | Corrigé                                                   |
+| Clé de licence en clair                                  | Corrigé avec migration keyring                            |
+| Erreur réseau de licence pouvant contenir l'URL          | Corrigé par erreur dédiée et redigée                      |
+| Prompt injection pouvant enchaîner des outils            | Renforcé: tout contexte non fiable force une confirmation |
 
 Autres contrôles ajoutés:
 

@@ -15,6 +15,7 @@ Repository-wide static audit of PinLLM executable source and security configurat
 - Runtime or test status: No exploit execution. Packaged updater behavior remains an artifact-level question.
 
 Limitations and exclusions:
+
 - Packaged updater public-key merge requires release-artifact verification
 - External wasmtime defaults and exact app-data ACLs are deployment prerequisites
 - Excluded src-tauri/icons\*/\*\* and src/assets/\*.png: Non-executable visual assets
@@ -22,14 +23,14 @@ Limitations and exclusions:
 
 ### Scan Summary
 
-| Field | Value |
-| --- | --- |
-| Scan outcome | completed |
-| Reportable findings | 11 |
-| Severity mix | medium: 6, low: 5 |
-| Confidence mix | high: 11 |
-| Coverage | partial |
-| Validation mode | Independent baseline, focused credential investigation and parent revalidation |
+| Field               | Value                                                                          |
+| ------------------- | ------------------------------------------------------------------------------ |
+| Scan outcome        | completed                                                                      |
+| Reportable findings | 11                                                                             |
+| Severity mix        | medium: 6, low: 5                                                              |
+| Confidence mix      | high: 11                                                                       |
+| Coverage            | partial                                                                        |
+| Validation mode     | Independent baseline, focused credential investigation and parent revalidation |
 
 Canonical artifacts: `scan-manifest.json`, `findings.json`, and `coverage.json`. This report is a deterministic projection of those files.
 
@@ -87,40 +88,40 @@ PinLLM is a single-user React and Rust Tauri desktop application. The WebView in
 
 ## Findings
 
-| Finding | Severity | Confidence | Detailed write-up |
-| --- | --- | --- | --- |
-| [A .pinllm symlink can redirect history and trash writes](#finding-1) | medium | high | inline below |
-| [Recursive search follows symlinks outside the workspace](#finding-2) | medium | high | inline below |
-| [Indirect prompt injection can expand workspace reads without approval](#finding-3) | medium | high | inline below |
-| [Plugins self-authorize native commands and confirmation policy](#finding-4) | medium | high | inline below |
-| [Imported provider overrides can redirect authenticated LLM traffic](#finding-5) | medium | high | inline below |
-| [Backup import can silently disable shell consent](#finding-6) | medium | high | inline below |
-| [read_file_range loads the entire file](#finding-7) | low | high | inline below |
-| [Reusable license key is stored in cleartext license.json](#finding-8) | low | high | inline below |
-| [Provider and SSE response buffers are unbounded](#finding-9) | low | high | inline below |
-| [License key enters request URLs and serialized errors](#finding-10) | low | high | inline below |
-| [Plugin subprocesses have no runtime or output bound](#finding-11) | low | high | inline below |
+| Finding                                                                             | Severity | Confidence | Detailed write-up |
+| ----------------------------------------------------------------------------------- | -------- | ---------- | ----------------- |
+| [A .pinllm symlink can redirect history and trash writes](#finding-1)               | medium   | high       | inline below      |
+| [Recursive search follows symlinks outside the workspace](#finding-2)               | medium   | high       | inline below      |
+| [Indirect prompt injection can expand workspace reads without approval](#finding-3) | medium   | high       | inline below      |
+| [Plugins self-authorize native commands and confirmation policy](#finding-4)        | medium   | high       | inline below      |
+| [Imported provider overrides can redirect authenticated LLM traffic](#finding-5)    | medium   | high       | inline below      |
+| [Backup import can silently disable shell consent](#finding-6)                      | medium   | high       | inline below      |
+| [read_file_range loads the entire file](#finding-7)                                 | low      | high       | inline below      |
+| [Reusable license key is stored in cleartext license.json](#finding-8)              | low      | high       | inline below      |
+| [Provider and SSE response buffers are unbounded](#finding-9)                       | low      | high       | inline below      |
+| [License key enters request URLs and serialized errors](#finding-10)                | low      | high       | inline below      |
+| [Plugin subprocesses have no runtime or output bound](#finding-11)                  | low      | high       | inline below      |
 
 ### Confidence Scale
 
-| Label | Meaning |
-| --- | --- |
-| high | Direct evidence supports the finding with no material unresolved blocker. |
+| Label  | Meaning                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------- |
+| high   | Direct evidence supports the finding with no material unresolved blocker.                |
 | medium | Evidence supports a plausible issue, but material runtime or reachability proof remains. |
-| low | Evidence is incomplete and the item is retained only for explicit follow-up. |
+| low    | Evidence is incomplete and the item is retained only for explicit follow-up.             |
 
 <a id="finding-1"></a>
 
 ### [1] A .pinllm symlink can redirect history and trash writes
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | path-traversal |
-| CWE | CWE-59 |
-| Affected lines | src-tauri/src/workspace.rs:188-194, src-tauri/src/history.rs:62-98, src-tauri/src/commands/fs_tools.rs:395-415 |
+| Field                | Value                                                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                         |
+| Confidence           | high                                                                                                           |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                       |
+| Category             | path-traversal                                                                                                 |
+| CWE                  | CWE-59                                                                                                         |
+| Affected lines       | src-tauri/src/workspace.rs:188-194, src-tauri/src/history.rs:62-98, src-tauri/src/commands/fs_tools.rs:395-415 |
 
 #### Summary
 
@@ -137,6 +138,7 @@ Model-facing path resolution blocks .pinllm, but internal history and trash code
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/workspace.rs:188-194
 - src-tauri/src/history.rs:62-98
 - src-tauri/src/commands/fs_tools.rs:395-415
@@ -163,14 +165,14 @@ Reject links/junctions/reparse points, canonicalize .pinllm under root, or move 
 
 ### [2] Recursive search follows symlinks outside the workspace
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | path-traversal |
-| CWE | CWE-59 |
-| Affected lines | src-tauri/src/commands/fs_tools.rs:62-106, src-tauri/src/commands/fs_tools.rs:122-128, src-tauri/src/workspace.rs:115-155 |
+| Field                | Value                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                                    |
+| Confidence           | high                                                                                                                      |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                  |
+| Category             | path-traversal                                                                                                            |
+| CWE                  | CWE-59                                                                                                                    |
+| Affected lines       | src-tauri/src/commands/fs_tools.rs:62-106, src-tauri/src/commands/fs_tools.rs:122-128, src-tauri/src/workspace.rs:115-155 |
 
 #### Summary
 
@@ -187,6 +189,7 @@ path.is_dir, read_dir and read_to_string operate on discovered paths without con
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/commands/fs_tools.rs:62-106
 - src-tauri/src/commands/fs_tools.rs:122-128
 - src-tauri/src/workspace.rs:115-155
@@ -213,14 +216,14 @@ Skip links by default, canonicalize every descendant under root, and track visit
 
 ### [3] Indirect prompt injection can expand workspace reads without approval
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | prompt-injection |
-| CWE | CWE-1427 |
-| Affected lines | src/llm/agentLoop.ts:105-113, src/llm/agentLoop.ts:407-477, src/llm/agentLoop.ts:802-827, src/llm/agentLoop.ts:852-858 |
+| Field                | Value                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                                 |
+| Confidence           | high                                                                                                                   |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                               |
+| Category             | prompt-injection                                                                                                       |
+| CWE                  | CWE-1427                                                                                                               |
+| Affected lines       | src/llm/agentLoop.ts:105-113, src/llm/agentLoop.ts:407-477, src/llm/agentLoop.ts:802-827, src/llm/agentLoop.ts:852-858 |
 
 #### Summary
 
@@ -237,6 +240,7 @@ Successful reads become complete tool messages on the next provider request; con
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src/llm/agentLoop.ts:105-113
 - src/llm/agentLoop.ts:407-477
 - src/llm/agentLoop.ts:802-827
@@ -264,14 +268,14 @@ Mark all external/tool content untrusted, require path-and-provider egress appro
 
 ### [4] Plugins self-authorize native commands and confirmation policy
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | authorization |
-| CWE | CWE-862 |
-| Affected lines | src-tauri/src/plugins.rs:20-39, src/llm/agentLoop.ts:407-435, src-tauri/src/commands/plugin_cmds.rs:13-20, src-tauri/src/plugins.rs:160-207 |
+| Field                | Value                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                                                      |
+| Confidence           | high                                                                                                                                        |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                                    |
+| Category             | authorization                                                                                                                               |
+| CWE                  | CWE-862                                                                                                                                     |
+| Affected lines       | src-tauri/src/plugins.rs:20-39, src/llm/agentLoop.ts:407-435, src-tauri/src/commands/plugin_cmds.rs:13-20, src-tauri/src/plugins.rs:160-207 |
 
 #### Summary
 
@@ -288,6 +292,7 @@ confirm defaults true and argv avoids shell injection, but false skips the modal
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/plugins.rs:20-39
 - src/llm/agentLoop.ts:407-435
 - src-tauri/src/commands/plugin_cmds.rs:13-20
@@ -315,14 +320,14 @@ Use app-owned grants bound to manifest/payload digest, force exact native-comman
 
 ### [5] Imported provider overrides can redirect authenticated LLM traffic
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | ssrf |
-| CWE | CWE-15, CWE-918 |
-| Affected lines | src-tauri/src/data_management.rs:65-82, src-tauri/src/provider_overrides.rs:33-45, src-tauri/src/commands/chat.rs:36-51, src-tauri/src/llm/mod.rs:75-108 |
+| Field                | Value                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                                                                   |
+| Confidence           | high                                                                                                                                                     |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                                                 |
+| Category             | ssrf                                                                                                                                                     |
+| CWE                  | CWE-15, CWE-918                                                                                                                                          |
+| Affected lines       | src-tauri/src/data_management.rs:65-82, src-tauri/src/provider_overrides.rs:33-45, src-tauri/src/commands/chat.rs:36-51, src-tauri/src/llm/mod.rs:75-108 |
 
 #### Summary
 
@@ -339,6 +344,7 @@ Two independent traces confirm imported content controls the initial authenticat
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/data_management.rs:65-82
 - src-tauri/src/provider_overrides.rs:33-45
 - src-tauri/src/commands/chat.rs:36-51
@@ -366,14 +372,14 @@ Validate the whole backup before writing, reject fixed-provider overrides, centr
 
 ### [6] Backup import can silently disable shell consent
 
-| Field | Value |
-| --- | --- |
-| Severity | medium |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | authorization |
-| CWE | CWE-15 |
-| Affected lines | src-tauri/src/data_management.rs:9-18, src-tauri/src/data_management.rs:61-83, src/llm/agentLoop.ts:105-109, src-tauri/src/commands/shell_tools.rs:82-102 |
+| Field                | Value                                                                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Severity             | medium                                                                                                                                                    |
+| Confidence           | high                                                                                                                                                      |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                                                  |
+| Category             | authorization                                                                                                                                             |
+| CWE                  | CWE-15                                                                                                                                                    |
+| Affected lines       | src-tauri/src/data_management.rs:9-18, src-tauri/src/data_management.rs:61-83, src/llm/agentLoop.ts:105-109, src-tauri/src/commands/shell_tools.rs:82-102 |
 
 #### Summary
 
@@ -390,6 +396,7 @@ Normal UI confirms autoApproveShell, but restore neither resets it nor previews 
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/data_management.rs:9-18
 - src-tauri/src/data_management.rs:61-83
 - src/llm/agentLoop.ts:105-109
@@ -417,14 +424,14 @@ Reset auto-approval on import, quarantine prompts/tasks, validate before atomic 
 
 ### [7] read_file_range loads the entire file
 
-| Field | Value |
-| --- | --- |
-| Severity | low |
-| Confidence | high |
+| Field                | Value                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| Severity             | low                                                                                      |
+| Confidence           | high                                                                                     |
 | Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | denial-of-service |
-| CWE | CWE-400 |
-| Affected lines | src-tauri/src/commands/fs_tools.rs:39-59 |
+| Category             | denial-of-service                                                                        |
+| CWE                  | CWE-400                                                                                  |
+| Affected lines       | src-tauri/src/commands/fs_tools.rs:39-59                                                 |
 
 #### Summary
 
@@ -441,6 +448,7 @@ read_file has MAX_READ_BYTES but read_file_range filters only after full allocat
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/commands/fs_tools.rs:39-59
 
 #### Dataflow
@@ -465,14 +473,14 @@ Stream with BufRead and cap scanned/returned bytes and line length.
 
 ### [8] Reusable license key is stored in cleartext license.json
 
-| Field | Value |
-| --- | --- |
-| Severity | low |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | sensitive-data-exposure |
-| CWE | CWE-312 |
-| Affected lines | src-tauri/src/commands/license_cmds.rs:28-33, src-tauri/src/commands/license_cmds.rs:39-66, src-tauri/src/commands/license_cmds.rs:166-180 |
+| Field                | Value                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Severity             | low                                                                                                                                        |
+| Confidence           | high                                                                                                                                       |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                                   |
+| Category             | sensitive-data-exposure                                                                                                                    |
+| CWE                  | CWE-312                                                                                                                                    |
+| Affected lines       | src-tauri/src/commands/license_cmds.rs:28-33, src-tauri/src/commands/license_cmds.rs:39-66, src-tauri/src/commands/license_cmds.rs:166-180 |
 
 #### Summary
 
@@ -489,6 +497,7 @@ Backups exclude license.json and app-data ACLs reduce exposure, but file readers
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/commands/license_cmds.rs:28-33
 - src-tauri/src/commands/license_cmds.rs:39-66
 - src-tauri/src/commands/license_cmds.rs:166-180
@@ -515,14 +524,14 @@ Move key to native keyring, retain timestamps only, migrate and remove legacy pl
 
 ### [9] Provider and SSE response buffers are unbounded
 
-| Field | Value |
-| --- | --- |
-| Severity | low |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | denial-of-service |
-| CWE | CWE-400 |
-| Affected lines | src-tauri/src/llm/mod.rs:16-30, src-tauri/src/llm/openai_compatible.rs:278-316, src-tauri/src/llm/anthropic.rs:261-297, src-tauri/src/llm/gemini.rs:258-289 |
+| Field                | Value                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Severity             | low                                                                                                                                                         |
+| Confidence           | high                                                                                                                                                        |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.                                                                    |
+| Category             | denial-of-service                                                                                                                                           |
+| CWE                  | CWE-400                                                                                                                                                     |
+| Affected lines       | src-tauri/src/llm/mod.rs:16-30, src-tauri/src/llm/openai_compatible.rs:278-316, src-tauri/src/llm/anthropic.rs:261-297, src-tauri/src/llm/gemini.rs:258-289 |
 
 #### Summary
 
@@ -539,6 +548,7 @@ All clients append chunks/output without size checks; hostile endpoints need not
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/llm/mod.rs:16-30
 - src-tauri/src/llm/openai_compatible.rs:278-316
 - src-tauri/src/llm/anthropic.rs:261-297
@@ -566,14 +576,14 @@ Count bytes and reject oversized bodies, events, content and reasoning before pe
 
 ### [10] License key enters request URLs and serialized errors
 
-| Field | Value |
-| --- | --- |
-| Severity | low |
-| Confidence | high |
-| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | sensitive-data-exposure |
-| CWE | CWE-598, CWE-209 |
-| Affected lines | src-tauri/src/license.rs:82-124, src-tauri/src/error.rs:36-41, src-tauri/src/error.rs:65-92 |
+| Field                | Value                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| Severity             | low                                                                                         |
+| Confidence           | high                                                                                        |
+| Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered.    |
+| Category             | sensitive-data-exposure                                                                     |
+| CWE                  | CWE-598, CWE-209                                                                            |
+| Affected lines       | src-tauri/src/license.rs:82-124, src-tauri/src/error.rs:36-41, src-tauri/src/error.rs:65-92 |
 
 #### Summary
 
@@ -590,6 +600,7 @@ Fixed HTTPS and swallowed periodic errors reduce exposure, but first activation 
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/license.rs:82-124
 - src-tauri/src/error.rs:36-41
 - src-tauri/src/error.rs:65-92
@@ -616,14 +627,14 @@ Use POST/header if supported and always map license transport errors to fixed re
 
 ### [11] Plugin subprocesses have no runtime or output bound
 
-| Field | Value |
-| --- | --- |
-| Severity | low |
-| Confidence | high |
+| Field                | Value                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| Severity             | low                                                                                      |
+| Confidence           | high                                                                                     |
 | Confidence rationale | Independent source trace and parent revalidation agree, with counterevidence considered. |
-| Category | denial-of-service |
-| CWE | CWE-400 |
-| Affected lines | src-tauri/src/plugins.rs:178-207, src-tauri/src/plugins.rs:207-212 |
+| Category             | denial-of-service                                                                        |
+| CWE                  | CWE-400                                                                                  |
+| Affected lines       | src-tauri/src/plugins.rs:178-207, src-tauri/src/plugins.rs:207-212                       |
 
 #### Summary
 
@@ -640,6 +651,7 @@ kill_on_drop gives no normal timeout while the future is awaited.
 Validation method: Independent static source trace plus parent validation
 
 Evidence:
+
 - src-tauri/src/plugins.rs:178-207
 - src-tauri/src/plugins.rs:207-212
 
@@ -663,24 +675,24 @@ Use bounded pipe reads, timeout, process-group termination, and WASM fuel/epoch 
 
 ## Reviewed Surfaces
 
-| Surface | Risk Area | Outcome | Notes |
-| --- | --- | --- | --- |
-| Workspace resolution, recursive search, history and trash | not recorded | Reported | Direct canonical paths are strong; two symlink gaps are reportable. |
-| Prompt assembly, file egress, consent and backup restore | not recorded | Reported | Untrusted-context egress and imported consent transitions are reportable. |
-| Native and WASM plugin execution | not recorded | Reported | App-owned authorization and resource bounds are missing. |
-| Provider destinations, key storage and errors | not recorded | Reported | Credential-recipient and license handling findings are reportable. |
-| Provider response parsing and streaming | not recorded | Reported | Remote response byte bounds are missing. |
-| React rendering, CSP and CSRF | not recorded | No issue found | No raw HTML XSS or cookie-backed CSRF surface found. |
-| MCP runtime and Team authorization | not recorded | Not applicable | Definitions and roles are inert metadata; UI states enforcement is future work. |
-| Codex executable discovery | not recorded | Rejected | Same-user process needed to plant executable already has equivalent authority; retained as hardening. |
-| Cleartext local conversation and undo retention | not recorded | Rejected | No lower-authority reader established in documented single-user threat model; retained as privacy hardening. |
-| Updater signing | not recorded | Needs follow-up | Packaged effective public key and plugin initialization require artifact verification. |
-| Workspace paths, file tools, history and recursive traversal | not recorded | Needs follow-up | Baseline completed; symlink and retention candidates await validation. |
-| Agent context, prompt injection, consent and backup restore | not recorded | Needs follow-up | Baseline completed; prompt and imported-consent candidates await validation. |
-| Native and WASM plugin execution | not recorded | Needs follow-up | Baseline completed; authorization and resource-limit candidates await validation. |
-| Workspace filesystem and process tools | not recorded | Needs follow-up | Recursive search symlink candidate awaits validation. |
-| Provider routing, imports and credential recipients | not recorded | Needs follow-up | Parent traced import to provider override and provider dispatch. |
-| Workspace filesystem and process tools | not recorded | Needs follow-up | Parent traced canonical path controls and recursive search. |
+| Surface                                                      | Risk Area    | Outcome         | Notes                                                                                                        |
+| ------------------------------------------------------------ | ------------ | --------------- | ------------------------------------------------------------------------------------------------------------ |
+| Workspace resolution, recursive search, history and trash    | not recorded | Reported        | Direct canonical paths are strong; two symlink gaps are reportable.                                          |
+| Prompt assembly, file egress, consent and backup restore     | not recorded | Reported        | Untrusted-context egress and imported consent transitions are reportable.                                    |
+| Native and WASM plugin execution                             | not recorded | Reported        | App-owned authorization and resource bounds are missing.                                                     |
+| Provider destinations, key storage and errors                | not recorded | Reported        | Credential-recipient and license handling findings are reportable.                                           |
+| Provider response parsing and streaming                      | not recorded | Reported        | Remote response byte bounds are missing.                                                                     |
+| React rendering, CSP and CSRF                                | not recorded | No issue found  | No raw HTML XSS or cookie-backed CSRF surface found.                                                         |
+| MCP runtime and Team authorization                           | not recorded | Not applicable  | Definitions and roles are inert metadata; UI states enforcement is future work.                              |
+| Codex executable discovery                                   | not recorded | Rejected        | Same-user process needed to plant executable already has equivalent authority; retained as hardening.        |
+| Cleartext local conversation and undo retention              | not recorded | Rejected        | No lower-authority reader established in documented single-user threat model; retained as privacy hardening. |
+| Updater signing                                              | not recorded | Needs follow-up | Packaged effective public key and plugin initialization require artifact verification.                       |
+| Workspace paths, file tools, history and recursive traversal | not recorded | Needs follow-up | Baseline completed; symlink and retention candidates await validation.                                       |
+| Agent context, prompt injection, consent and backup restore  | not recorded | Needs follow-up | Baseline completed; prompt and imported-consent candidates await validation.                                 |
+| Native and WASM plugin execution                             | not recorded | Needs follow-up | Baseline completed; authorization and resource-limit candidates await validation.                            |
+| Workspace filesystem and process tools                       | not recorded | Needs follow-up | Recursive search symlink candidate awaits validation.                                                        |
+| Provider routing, imports and credential recipients          | not recorded | Needs follow-up | Parent traced import to provider override and provider dispatch.                                             |
+| Workspace filesystem and process tools                       | not recorded | Needs follow-up | Parent traced canonical path controls and recursive search.                                                  |
 
 ## Open Questions And Follow Up
 
