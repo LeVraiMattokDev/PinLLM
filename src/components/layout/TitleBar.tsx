@@ -14,6 +14,17 @@ import {
   IconWork,
 } from "@/components/icons";
 
+const ROUTING_OPTIONS = [
+  { id: "auto", label: "Auto", hint: "TokRouter choisit" },
+  { id: "fast", label: "Fast", hint: "Réponse rapide" },
+  { id: "balanced", label: "Balanced", hint: "Qualité et coût" },
+  { id: "best", label: "Best", hint: "Qualité maximale" },
+  { id: "cheap", label: "Cheap", hint: "Coût minimal" },
+  { id: "code", label: "Code", hint: "Développement" },
+  { id: "research", label: "Research", hint: "Analyse longue" },
+  { id: "manual", label: "Advanced / Manual", hint: "Modèle imposé" },
+] as const;
+
 export default function TitleBar() {
   const workspace = usePinLLMStore((s) => s.workspace);
   const setWorkspace = usePinLLMStore((s) => s.setWorkspace);
@@ -52,6 +63,8 @@ export default function TitleBar() {
   const providerMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const [routingMenuOpen, setRoutingMenuOpen] = useState(false);
+  const routingMenuRef = useRef<HTMLDivElement>(null);
   const selectedProvider = providers.find((item) => item.id === provider);
   const sortedModels = [...models].sort((a, b) => {
     const aFav = settings.favoriteModels.includes(`${provider}:${a.id}`) ? 1 : 0;
@@ -60,18 +73,20 @@ export default function TitleBar() {
   });
 
   useEffect(() => {
-    if (!providerMenuOpen && !modelMenuOpen) return;
+    if (!providerMenuOpen && !modelMenuOpen && !routingMenuOpen) return;
 
     function closeMenus(event: PointerEvent) {
       const target = event.target as Node;
       if (!providerMenuRef.current?.contains(target)) setProviderMenuOpen(false);
       if (!modelMenuRef.current?.contains(target)) setModelMenuOpen(false);
+      if (!routingMenuRef.current?.contains(target)) setRoutingMenuOpen(false);
     }
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setProviderMenuOpen(false);
         setModelMenuOpen(false);
+        setRoutingMenuOpen(false);
       }
     }
 
@@ -81,7 +96,7 @@ export default function TitleBar() {
       document.removeEventListener("pointerdown", closeMenus);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [providerMenuOpen, modelMenuOpen]);
+  }, [providerMenuOpen, modelMenuOpen, routingMenuOpen]);
 
   // Extrait de l'effet pour être ré-appelable depuis le bouton "Réessayer"
   // (voir le champ modèle plus bas) sans dupliquer la logique.
@@ -214,25 +229,42 @@ export default function TitleBar() {
 
       <div className="titlebar-spacer" />
 
-      <label className="routing-profile-select" title="Auto Model powered by TokRouter policy">
-        <span>Model</span>
-        <select
-          role="listbox"
+      <div className="routing-profile-select" ref={routingMenuRef}>
+        <button
+          type="button"
+          className="routing-profile-trigger"
+          aria-haspopup="listbox"
+          aria-expanded={routingMenuOpen}
           aria-label="Profil de routing"
-          value={routingProfile}
           disabled={agentRunning}
-          onChange={(event) => setRoutingProfile(event.target.value as typeof routingProfile)}
+          onClick={() => setRoutingMenuOpen((open) => !open)}
         >
-          <option value="auto">Auto</option>
-          <option value="fast">Fast</option>
-          <option value="balanced">Balanced</option>
-          <option value="best">Best</option>
-          <option value="cheap">Cheap</option>
-          <option value="code">Code</option>
-          <option value="research">Research</option>
-          <option value="manual">Advanced / Manual</option>
-        </select>
-      </label>
+          <span className="routing-profile-kicker">MODEL</span>
+          <strong>{ROUTING_OPTIONS.find((option) => option.id === routingProfile)?.label ?? "Auto"}</strong>
+          <span className="routing-profile-chevron" aria-hidden="true" />
+        </button>
+        {routingMenuOpen && (
+          <div className="routing-profile-menu" role="listbox" aria-label="Profil de routing">
+            {ROUTING_OPTIONS.map((option) => (
+              <button
+                type="button"
+                key={option.id}
+                role="option"
+                aria-selected={option.id === routingProfile}
+                aria-label={`${option.label} ${option.hint}`}
+                className={option.id === routingProfile ? "active" : ""}
+                onClick={() => {
+                  setRoutingProfile(option.id);
+                  setRoutingMenuOpen(false);
+                }}
+              >
+                <strong>{option.label}</strong>
+                <span>{option.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {routingProfile !== "manual" && (
         <div className="auto-model-status" title={lastRoutingDecision?.reasons.join(" · ")}>

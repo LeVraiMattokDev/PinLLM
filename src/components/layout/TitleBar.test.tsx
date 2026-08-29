@@ -125,4 +125,15 @@ describe("TitleBar provider and model selectors", () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("listbox", { name: "Fournisseur LLM" })).not.toBeInTheDocument();
   });
+
+  it("affiche un menu de routing personnalisé et sélectionne un profil", () => {
+    render(<TitleBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Profil de routing" }));
+    const menu = screen.getByRole("listbox", { name: "Profil de routing" });
+    fireEvent.click(within(menu).getByRole("option", { name: /Fast Réponse rapide/ }));
+
+    expect(usePinLLMStore.getState().routingProfile).toBe("fast");
+    expect(screen.queryByRole("listbox", { name: "Profil de routing" })).not.toBeInTheDocument();
+  });
 });

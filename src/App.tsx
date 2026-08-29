@@ -28,6 +28,7 @@ export default function App() {
   const setProvider = usePinLLMStore((s) => s.setProvider);
   const setModel = usePinLLMStore((s) => s.setModel);
   const setMode = usePinLLMStore((s) => s.setMode);
+  const setProductArea = usePinLLMStore((s) => s.setProductArea);
   const settings = usePinLLMStore((s) => s.settings);
   const setSettings = usePinLLMStore((s) => s.setSettings);
   const setSoul = usePinLLMStore((s) => s.setSoul);
@@ -96,7 +97,10 @@ export default function App() {
         const settings = await api.getSettings();
         setSettings(settings);
         const defaultMode = settings.defaultMode;
-        setMode(defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work" ? defaultMode : "work");
+        const initialMode =
+          defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work" ? defaultMode : "work";
+        setMode(initialMode);
+        setProductArea(initialMode === "work" ? "pincode" : "chat");
 
         if (settings.reopenLastWorkspace) {
           const existing = await api.getWorkspace();

@@ -125,6 +125,17 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
       "Modèles au suffixe « :free » utilisables gratuitement sans carte bancaire — 20 req/min, 50 req/jour (1000/jour à vie après un premier achat de 10 $ de crédits).",
   },
   {
+    id: "tokrouter",
+    name: "TokRouter",
+    kind: "openAiCompatible",
+    baseUrl: "https://tokrouter.mattok.ch/api/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://tokrouter.mattok.ch/docs/connecter-api",
+    hasSignupUrl: true,
+  },
+  {
     id: "cohere",
     name: "Cohere",
     kind: "openAiCompatible",
@@ -214,6 +225,10 @@ const MOCK_MODELS: Record<string, ModelInfo[]> = {
   google: [
     { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
     { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  ],
+  tokrouter: [
+    { id: "openai/gpt-4o-mini", label: "GPT-4o mini via TokRouter" },
+    { id: "anthropic/claude-sonnet", label: "Claude Sonnet via TokRouter" },
   ],
   cohere: [
     { id: "command-a-03-2025", label: "Command A" },

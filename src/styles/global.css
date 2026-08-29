@@ -2387,9 +2387,7 @@ body {
 
 .app-product-shell {
   flex-direction: row;
-  background:
-    radial-gradient(circle at 14% 0%, rgba(232, 163, 61, 0.055), transparent 32%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .app-product-content {
@@ -2841,7 +2839,7 @@ body {
   margin: 0 auto 18px;
   padding: 24px 26px;
   border-color: rgba(125, 214, 160, 0.28);
-  background: linear-gradient(110deg, rgba(125, 214, 160, 0.12), rgba(28, 26, 21, 0.78) 60%);
+  background: var(--success-wash);
 }
 
 .savings-hero > div:first-child {
@@ -2881,7 +2879,7 @@ body {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--success), var(--accent));
+  background: var(--success);
 }
 
 .form-grid {
@@ -3256,5 +3254,361 @@ body {
 
   .workspace-row > :nth-child(n + 3) {
     display: none;
+  }
+}
+
+/* --- Neo-brutalist product pass --- */
+
+:root {
+  --bg: #121212;
+  --bg-elevated: #1d1d1d;
+  --bg-inset: #080808;
+  --bg-hover: #2a2a2a;
+  --border: #f3efe3;
+  --border-soft: #6f6b62;
+  --text: #fffdf5;
+  --text-secondary: #d5d0c5;
+  --text-faint: #9a958a;
+  --accent: #ffb000;
+  --accent-hover: #ffd05a;
+  --accent-text: #101010;
+  --accent-wash: #3d2b00;
+  --success: #83e66d;
+  --success-wash: #183b16;
+  --warning: #ffe35c;
+  --warning-wash: #473b00;
+  --danger: #ff6f61;
+  --danger-wash: #4a1714;
+  --radius: 0;
+  --radius-lg: 0;
+}
+
+button,
+input,
+select,
+textarea,
+.modal,
+.product-section,
+.product-item,
+.savings-hero,
+.privacy-inspector,
+.chat-input-bar,
+.message-user,
+.message-assistant,
+.provider-select-menu,
+.model-select-menu,
+.routing-profile-menu,
+.replay-menu[open] {
+  border-radius: 0 !important;
+}
+
+button,
+.btn,
+.icon-btn,
+.sidebar-new-chat,
+.sidebar-history,
+.sidebar-nav button,
+.sidebar-footer button {
+  transition: none !important;
+}
+
+button:not(:disabled),
+.btn:not(:disabled) {
+  box-shadow: 3px 3px 0 #000;
+}
+
+button:not(:disabled):hover,
+.btn:not(:disabled):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #000;
+}
+
+button:not(:disabled):active,
+.btn:not(:disabled):active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000;
+}
+
+input,
+select,
+textarea {
+  border: 2px solid var(--text) !important;
+  background: #080808 !important;
+}
+
+.app-sidebar {
+  border-right: 3px solid var(--text);
+  background: #080808;
+}
+
+.sidebar-new-chat {
+  border: 3px solid #000;
+  background: var(--accent);
+}
+
+.sidebar-nav button.active {
+  border: 2px solid var(--text);
+  background: var(--accent);
+  color: #101010;
+}
+
+.sidebar-nav button.active small {
+  color: #101010;
+}
+
+.titlebar,
+.chat-context-bar {
+  border-bottom: 3px solid var(--text);
+  background: #121212;
+}
+
+.mode-toggle {
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+  border: 3px solid var(--text);
+  background: #080808;
+}
+
+.mode-toggle::before {
+  display: none;
+}
+
+.mode-toggle button,
+.mode-toggle button.active {
+  border: 0;
+  border-right: 3px solid var(--text);
+  color: var(--text);
+}
+
+.mode-toggle button:last-child {
+  border-right: 0;
+}
+
+.mode-toggle button.active {
+  background: var(--accent);
+  color: #101010;
+}
+
+.routing-profile-select {
+  position: relative;
+  padding: 0;
+  border: 3px solid var(--text);
+  background: #080808;
+  box-shadow: 4px 4px 0 #000;
+}
+
+.routing-profile-trigger {
+  width: 182px;
+  min-height: 38px;
+  display: grid;
+  grid-template-columns: max-content 1fr 12px;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 9px;
+  border: 0;
+  color: var(--text);
+  background: #080808;
+  text-align: left;
+}
+
+.routing-profile-trigger[aria-expanded="true"] {
+  background: var(--accent);
+  color: #101010;
+}
+
+.routing-profile-kicker {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.routing-profile-trigger[aria-expanded="true"] .routing-profile-kicker {
+  color: #101010;
+}
+
+.routing-profile-chevron {
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.routing-profile-trigger[aria-expanded="true"] .routing-profile-chevron {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+
+.routing-profile-menu {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 120;
+  width: 286px;
+  padding: 0;
+  border: 3px solid var(--text);
+  background: #080808;
+  box-shadow: 7px 7px 0 #000;
+}
+
+.routing-profile-menu button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 0;
+  border-bottom: 2px solid #5a574e;
+  color: var(--text);
+  background: #080808;
+  text-align: left;
+}
+
+.routing-profile-menu button:last-child {
+  border-bottom: 0;
+}
+
+.routing-profile-menu button span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.routing-profile-menu button.active,
+.routing-profile-menu button:hover {
+  background: var(--accent);
+  color: #101010;
+}
+
+.routing-profile-menu button.active span,
+.routing-profile-menu button:hover span {
+  color: #101010;
+}
+
+.auto-model-status {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 3px solid var(--text);
+  color: var(--text);
+  background: var(--success-wash);
+  box-shadow: 3px 3px 0 #000;
+}
+
+.auto-dot {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.tokrouter-connect-card {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 14px;
+  align-items: start;
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 3px solid var(--text);
+  color: var(--text);
+  background: var(--accent);
+  box-shadow: 5px 5px 0 #000;
+}
+
+.tokrouter-connect-card strong,
+.tokrouter-connect-card p {
+  color: #101010;
+}
+
+.tokrouter-connect-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.tokrouter-connect-label {
+  padding: 4px 6px;
+  border: 2px solid #101010;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.product-section,
+.savings-hero,
+.privacy-inspector,
+.product-item,
+.modal,
+.context-debugger {
+  border: 3px solid var(--text) !important;
+  background: var(--bg-elevated) !important;
+  box-shadow: 7px 7px 0 #000;
+}
+
+.savings-hero {
+  border-color: var(--success) !important;
+  background: var(--success-wash) !important;
+}
+
+.budget-progress,
+.budget-progress span {
+  border-radius: 0;
+}
+
+.budget-progress {
+  border: 2px solid var(--text);
+}
+
+.budget-progress span {
+  background: var(--success) !important;
+}
+
+.message-user,
+.message-assistant,
+.council-messages .message-assistant {
+  border: 2px solid var(--text) !important;
+  background: #171717 !important;
+}
+
+.message-user {
+  background: var(--accent) !important;
+  color: #101010;
+}
+
+.provider-select-menu,
+.model-select-menu,
+.replay-menu[open] {
+  border: 3px solid var(--text) !important;
+  background: #080808 !important;
+  box-shadow: 6px 6px 0 #000;
+}
+
+.provider-select-menu button,
+.model-select-menu button {
+  border-radius: 0;
+}
+
+.provider-select-menu button:hover,
+.provider-select-menu button.active,
+.model-select-menu button:hover,
+.model-select-menu button.active {
+  background: var(--accent) !important;
+  color: #101010 !important;
+}
+
+.settings-nav::before,
+.mode-toggle::before {
+  backdrop-filter: none;
+}
+
+@media (max-width: 760px) {
+  .routing-profile-trigger {
+    width: 150px;
+  }
+
+  .routing-profile-menu {
+    width: min(286px, calc(100vw - 82px));
+  }
+
+  .tokrouter-connect-card {
+    grid-template-columns: 1fr;
   }
 }

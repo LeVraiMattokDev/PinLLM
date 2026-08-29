@@ -29,6 +29,19 @@ export default function ProvidersTab() {
         Clés API et URL de base — stockées et utilisées côté backend Rust.
       </p>
 
+      {providers.some((provider) => provider.id === "tokrouter") && (
+        <div className="tokrouter-connect-card">
+          <span className="tokrouter-connect-label">ROUTING PROVIDER</span>
+          <div>
+            <strong>Connecte TokRouter avec une seule clé API</strong>
+            <p>
+              TokRouter est configuré comme un fournisseur OpenAI-compatible à l&apos;endpoint officiel. Sa clé
+              reste dans le trousseau OS et le catalogue de modèles est chargé directement depuis son API.
+            </p>
+          </div>
+        </div>
+      )}
+
       {providers.map((p) => (
         <ApiKeyField key={p.id} provider={p} configured={statusFor(p.id)} onSaved={refresh} />
       ))}
