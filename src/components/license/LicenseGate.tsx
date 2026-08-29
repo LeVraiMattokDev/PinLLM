@@ -4,6 +4,7 @@ import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { errorMessage } from "@/types";
 import { IconLock } from "@/components/icons";
+import pinLlmLogo from "@/assets/pinllm-logo.png";
 
 export default function LicenseGate() {
   const setLicense = usePinLLMStore((s) => s.setLicense);
@@ -28,7 +29,7 @@ export default function LicenseGate() {
   return (
     <div className="workspace-picker license-gate">
       <div className="picker-icon">
-        <IconLock width={26} height={26} />
+        <img className="picker-logo" src={pinLlmLogo} alt="" aria-hidden="true" />
       </div>
       <h1>Activer PinLLM</h1>
       <p className="field-hint" style={{ marginBottom: 4 }}>

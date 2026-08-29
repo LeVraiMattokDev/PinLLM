@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 use tauri::State;
 
@@ -8,6 +11,12 @@ use crate::workspace::resolve_in_workspace;
 
 use super::{require_license, require_workspace};
 
+#[derive(serde::Deserialize)]
+pub struct TextEdit {
+    pub search: String,
+    pub replace: String,
+}
+
 const MAX_READ_BYTES: usize = 2 * 1024 * 1024; // 2 Mo, au-delà on tronque plutôt que de saturer le contexte du LLM
 
 #[derive(Serialize)]
@@ -16,6 +25,138 @@ pub struct FileContent {
     pub path: String,
     pub content: String,
     pub truncated: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatch {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+}
+
+/// Lit une plage de lignes inclusive. Cette variante evite de charger un
+/// fichier entier dans le contexte pour une inspection locale.
+#[tauri::command]
+pub fn read_file_range(
+    state: State<'_, AppState>,
+    path: String,
+    start_line: usize,
+    end_line: usize,
+) -> AppResult<FileContent> {
+    if start_line == 0 || end_line < start_line || end_line - start_line > 5_000 {
+        return Err(AppError::Validation("plage de lignes invalide ou trop grande".to_string()));
+    }
+    let root = require_workspace(&state)?;
+    let safe = resolve_in_workspace(&root, &path)?;
+    if std::fs::metadata(&safe.absolute)?.len() > MAX_READ_BYTES as u64 {
+        return Err(AppError::Validation(format!(
+            "'{}' depasse la limite de lecture partielle de {} octets",
+            safe.display, MAX_READ_BYTES
+        )));
+    }
+    let raw = std::fs::read_to_string(&safe.absolute)?;
+    let content = raw
+        .lines()
+        .enumerate()
+        .filter(|(index, _)| *index >= start_line.saturating_sub(1) && *index < end_line)
+        .map(|(index, line)| format!("{:>6}  {}", index + 1, line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(FileContent { path: safe.display, content, truncated: false })
+}
+
+fn search_dir(
+    root: &Path,
+    current: &Path,
+    query_lower: &str,
+    max_results: usize,
+    results: &mut Vec<SearchMatch>,
+    visited: &mut HashSet<PathBuf>,
+) -> AppResult<()> {
+    if results.len() >= max_results {
+        return Ok(());
+    }
+    let current = dunce::canonicalize(current)?;
+    if !current.starts_with(root) || !visited.insert(current.clone()) {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(&current)? {
+        if results.len() >= max_results {
+            break;
+        }
+        let entry = entry?;
+        if entry.file_type()?.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(path) = dunce::canonicalize(&path) else {
+            continue;
+        };
+        if !path.starts_with(root) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if matches!(name.as_str(), ".git" | "node_modules" | "target" | "dist" | "build")
+                || name.eq_ignore_ascii_case(".pinllm")
+            {
+                continue;
+            }
+            search_dir(root, &path, query_lower, max_results, results, visited)?;
+            continue;
+        }
+        let metadata = entry.metadata()?;
+        if metadata.len() > MAX_READ_BYTES as u64 {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (index, line) in content.lines().enumerate() {
+            if line.to_lowercase().contains(query_lower) {
+                let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                results.push(SearchMatch {
+                    path: relative,
+                    line: index + 1,
+                    text: line.chars().take(500).collect(),
+                });
+                if results.len() >= max_results {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Recherche textuelle recursive, bornee et insensible a la casse.
+#[tauri::command]
+pub fn search_text(
+    state: State<'_, AppState>,
+    query: String,
+    path: Option<String>,
+    max_results: Option<usize>,
+) -> AppResult<Vec<SearchMatch>> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Err(AppError::Validation("la recherche ne peut pas etre vide".to_string()));
+    }
+    let root = require_workspace(&state)?;
+    let safe = resolve_in_workspace(&root, path.as_deref().unwrap_or("."))?;
+    if !safe.absolute.is_dir() {
+        return Err(AppError::InvalidPath(format!("'{}' n'est pas un dossier", safe.display)));
+    }
+    let mut results = Vec::new();
+    search_dir(
+        &root,
+        &safe.absolute,
+        &query,
+        max_results.unwrap_or(100).clamp(1, 500),
+        &mut results,
+        &mut HashSet::new(),
+    )?;
+    Ok(results)
 }
 
 /// Outil "lecture seule" : pas de confirmation utilisateur requise côté UI,
@@ -213,6 +354,98 @@ pub fn edit_file(
     Ok(WriteResult { path: safe.display, created: false, history_id: entry.map(|e| e.id) })
 }
 
+/// Applique plusieurs remplacements uniques en memoire, puis ecrit une seule
+/// fois et cree une seule entree d'annulation.
+#[tauri::command]
+pub fn apply_patch_file(
+    state: State<'_, AppState>,
+    path: String,
+    edits: Vec<TextEdit>,
+) -> AppResult<WriteResult> {
+    require_license(&state)?;
+    if edits.is_empty() || edits.len() > 100 {
+        return Err(AppError::Validation("le patch doit contenir entre 1 et 100 modifications".to_string()));
+    }
+    let root = require_workspace(&state)?;
+    let safe = resolve_in_workspace(&root, &path)?;
+    let original = std::fs::read_to_string(&safe.absolute)?;
+    let mut next = original.clone();
+    for edit in edits {
+        if edit.search.is_empty() {
+            return Err(AppError::Validation("un texte recherche ne peut pas etre vide".to_string()));
+        }
+        let occurrences = next.matches(&edit.search).count();
+        if occurrences != 1 {
+            return Err(AppError::Validation(format!(
+                "le patch exige une occurrence unique, {} trouvee(s) pour un bloc",
+                occurrences
+            )));
+        }
+        next = next.replacen(&edit.search, &edit.replace, 1);
+    }
+    std::fs::write(&safe.absolute, &next)?;
+    let entry = record_write(&root, &state, &safe.display, Some(original), next);
+    Ok(WriteResult { path: safe.display, created: false, history_id: entry.map(|item| item.id) })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathActionResult {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<String>,
+}
+
+#[tauri::command]
+pub fn move_path(state: State<'_, AppState>, from: String, to: String) -> AppResult<PathActionResult> {
+    require_license(&state)?;
+    let root = require_workspace(&state)?;
+    let source = resolve_in_workspace(&root, &from)?;
+    let destination = resolve_in_workspace(&root, &to)?;
+    if !source.absolute.exists() {
+        return Err(AppError::InvalidPath(format!("'{}' n'existe pas", source.display)));
+    }
+    if destination.absolute.exists() {
+        return Err(AppError::InvalidPath(format!("'{}' existe deja", destination.display)));
+    }
+    if let Some(parent) = destination.absolute.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::rename(&source.absolute, &destination.absolute)?;
+    let history_id = history::append(
+        &root,
+        HistoryAction::MovePath { from: source.display, to: destination.display.clone() },
+        state.next_id(),
+    )
+    .ok()
+    .map(|entry| entry.id);
+    Ok(PathActionResult { path: destination.display, history_id })
+}
+
+#[tauri::command]
+pub fn delete_path(state: State<'_, AppState>, path: String) -> AppResult<PathActionResult> {
+    require_license(&state)?;
+    let root = require_workspace(&state)?;
+    let safe = resolve_in_workspace(&root, &path)?;
+    if safe.absolute == root || !safe.absolute.exists() {
+        return Err(AppError::InvalidPath(
+            "la racine ou un chemin absent ne peut pas etre supprime".to_string(),
+        ));
+    }
+    let trash = crate::workspace::ensure_pinllm_dir(&root)?.join("trash");
+    std::fs::create_dir_all(&trash)?;
+    let trash_name = format!("{}-{}", history::now_ms(), state.next_id());
+    std::fs::rename(&safe.absolute, trash.join(&trash_name))?;
+    let history_id = history::append(
+        &root,
+        HistoryAction::DeletePath { path: safe.display.clone(), trash_name },
+        state.next_id(),
+    )
+    .ok()
+    .map(|entry| entry.id);
+    Ok(PathActionResult { path: safe.display, history_id })
+}
+
 #[tauri::command]
 pub fn get_history(state: State<'_, AppState>) -> AppResult<Vec<HistoryEntry>> {
     let root = require_workspace(&state)?;
@@ -251,9 +484,63 @@ pub fn undo_action(state: State<'_, AppState>, id: String) -> AppResult<()> {
                 "les commandes shell ne peuvent pas être annulées".to_string(),
             ));
         }
+        HistoryAction::MovePath { from, to } => {
+            let source = resolve_in_workspace(&root, to)?;
+            let destination = resolve_in_workspace(&root, from)?;
+            if destination.absolute.exists() {
+                return Err(AppError::InvalidPath(format!("impossible d'annuler: '{}' existe deja", from)));
+            }
+            if let Some(parent) = destination.absolute.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::rename(source.absolute, destination.absolute)?;
+        }
+        HistoryAction::DeletePath { path, trash_name } => {
+            let destination = resolve_in_workspace(&root, path)?;
+            if destination.absolute.exists() {
+                return Err(AppError::InvalidPath(format!(
+                    "impossible de restaurer: '{}' existe deja",
+                    path
+                )));
+            }
+            if let Some(parent) = destination.absolute.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let source = crate::workspace::ensure_pinllm_dir(&root)?.join("trash").join(trash_name);
+            std::fs::rename(source, destination.absolute)?;
+        }
     }
 
     entry.undone = true;
     history::save(&root, &entries)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recursive_search_does_not_follow_directory_links() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = sandbox.path().join("workspace");
+        let outside = sandbox.path().join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "needle-secret").unwrap();
+
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&outside, root.join("linked")).is_ok();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&outside, root.join("linked")).is_ok();
+        if !linked {
+            return;
+        }
+
+        let canonical_root = dunce::canonicalize(&root).unwrap();
+        let mut matches = Vec::new();
+        search_dir(&canonical_root, &canonical_root, "needle-secret", 10, &mut matches, &mut HashSet::new())
+            .unwrap();
+        assert!(matches.is_empty());
+    }
 }

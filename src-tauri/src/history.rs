@@ -33,6 +33,11 @@ pub enum HistoryAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit_code: Option<i32>,
     },
+    #[serde(rename_all = "camelCase")]
+    MovePath { from: String, to: String },
+    /// La suppression est un deplacement dans .pinllm/trash, donc annulable.
+    #[serde(rename_all = "camelCase")]
+    DeletePath { path: String, trash_name: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

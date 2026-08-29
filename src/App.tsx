@@ -13,6 +13,10 @@ import StatsPanel from "@/components/stats/StatsPanel";
 import HistoryPanel from "@/components/history/HistoryPanel";
 import LicenseGate from "@/components/license/LicenseGate";
 import OnboardingTour from "@/components/onboarding/OnboardingTour";
+import UpdateBanner from "@/components/layout/UpdateBanner";
+import AppSidebar from "@/components/layout/AppSidebar";
+import ProductWorkspace from "@/components/product/ProductWorkspace";
+import pinLlmLogo from "@/assets/pinllm-logo.png";
 
 export default function App() {
   const workspace = usePinLLMStore((s) => s.workspace);
@@ -27,7 +31,14 @@ export default function App() {
   const settings = usePinLLMStore((s) => s.settings);
   const setSettings = usePinLLMStore((s) => s.setSettings);
   const setSoul = usePinLLMStore((s) => s.setSoul);
+  const setMemory = usePinLLMStore((s) => s.setMemory);
+  const setPluginTools = usePinLLMStore((s) => s.setPluginTools);
+  const setProductData = usePinLLMStore((s) => s.setProductData);
+  const setProductDataLoading = usePinLLMStore((s) => s.setProductDataLoading);
+  const setAvailableModels = usePinLLMStore((s) => s.setAvailableModels);
+  const setAvailableModelsLoading = usePinLLMStore((s) => s.setAvailableModelsLoading);
   const mode = usePinLLMStore((s) => s.mode);
+  const productArea = usePinLLMStore((s) => s.productArea);
 
   const license = usePinLLMStore((s) => s.license);
   const licenseLoading = usePinLLMStore((s) => s.licenseLoading);
@@ -46,12 +57,35 @@ export default function App() {
   useEffect(() => {
     void api
       .getLicenseStatus()
-      .then(setLicense)
+      .then((status) => {
+        setLicense(status);
+        if (status.state === "valid") {
+          setAvailableModelsLoading(true);
+          void api
+            .listAvailableModels()
+            .then(setAvailableModels)
+            .catch(() => {})
+            .finally(() => setAvailableModelsLoading(false));
+        }
+      })
       .catch(() => {})
       .finally(() => setLicenseLoading(false));
     void api
+      .getProductData()
+      .then(setProductData)
+      .catch(() => {})
+      .finally(() => setProductDataLoading(false));
+    void api
       .getSoul()
       .then(setSoul)
+      .catch(() => {});
+    void api
+      .getMemory()
+      .then(setMemory)
+      .catch(() => {});
+    void api
+      .listPluginTools()
+      .then(setPluginTools)
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ne doit se déclencher qu'au montage
   }, []);
@@ -61,7 +95,8 @@ export default function App() {
       try {
         const settings = await api.getSettings();
         setSettings(settings);
-        if (settings.defaultMode) setMode(settings.defaultMode);
+        const defaultMode = settings.defaultMode;
+        setMode(defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work" ? defaultMode : "work");
 
         if (settings.reopenLastWorkspace) {
           const existing = await api.getWorkspace();
@@ -106,9 +141,20 @@ export default function App() {
 
   // Le mode "chat" n'a besoin d'aucun dossier de travail — seul "work" (accès
   // fichiers/commandes) impose de choisir un workspace avant de continuer.
-  const needsWorkspace = mode === "work" && !workspace;
+  const needsWorkspace = productArea === "pincode" && !workspace;
+  const conversationArea = productArea === "chat" || productArea === "pincode";
 
-  if (licenseLoading) return null;
+  if (licenseLoading) {
+    return (
+      <div className="app-shell">
+        <div className="app-loading" role="status" aria-live="polite">
+          <img src={pinLlmLogo} alt="" aria-hidden="true" />
+          <span className="spinner" />
+          <span>Ouverture de PinLLM…</span>
+        </div>
+      </div>
+    );
+  }
 
   // Aucune licence valide : seul l'écran d'activation est accessible — pas
   // de barre du haut tant qu'il n'y a rien d'autre à y faire.
@@ -121,30 +167,36 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
-      <TitleBar />
-      {bootError && (
-        <div className="boot-error-banner" role="alert">
-          {bootError}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBootError(null)}>
-            Fermer
-          </button>
-        </div>
-      )}
-      {workspaceLoading ? null : !settings.onboardingSeen ? (
-        <OnboardingTour />
-      ) : needsWorkspace ? (
-        <WorkspacePicker />
-      ) : (
-        <div className={`main-layout ${mode === "chat" ? "chat-only" : ""}`}>
-          <ChatView />
-          {mode === "work" && <ActionLog />}
-        </div>
-      )}
-      <ConfirmDialog />
-      <SettingsPanel />
-      <StatsPanel />
-      <HistoryPanel />
+    <div className="app-shell app-product-shell">
+      <AppSidebar />
+      <div className="app-product-content">
+        <TitleBar />
+        <UpdateBanner />
+        {bootError && (
+          <div className="boot-error-banner" role="alert">
+            {bootError}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBootError(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
+        {workspaceLoading ? null : !settings.onboardingSeen ? (
+          <OnboardingTour />
+        ) : needsWorkspace ? (
+          <WorkspacePicker />
+        ) : conversationArea ? (
+          <div className={`main-layout ${mode !== "work" ? "chat-only" : ""}`}>
+            <ChatView />
+            {mode === "work" && <ActionLog />}
+          </div>
+        ) : (
+          <ProductWorkspace />
+        )}
+        <ConfirmDialog />
+        <SettingsPanel />
+        <StatsPanel />
+        <HistoryPanel />
+      </div>
     </div>
   );
 }

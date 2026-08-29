@@ -6,3 +6,6 @@ export * from "./license";
 export * from "./settings";
 export * from "./conversation";
 export * from "./soul";
+export * from "./plugin";
+export * from "./task";
+export * from "./product";

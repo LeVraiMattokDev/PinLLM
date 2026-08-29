@@ -27,6 +27,8 @@ pub struct SaveConversationArgs {
     pub model: String,
     #[serde(default)]
     pub workspace_name: Option<String>,
+    #[serde(default)]
+    pub workspace_root: Option<String>,
     pub messages: Vec<ChatMessage>,
 }
 
@@ -50,6 +52,7 @@ pub fn save_conversation(
             provider: args.provider,
             model: args.model,
             workspace_name: args.workspace_name,
+            workspace_root: args.workspace_root,
             messages: args.messages,
         },
     )

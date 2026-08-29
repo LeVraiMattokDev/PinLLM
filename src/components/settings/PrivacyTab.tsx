@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
@@ -13,6 +13,54 @@ export default function PrivacyTab() {
   const [done, setDone] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [confirmingClearData, setConfirmingClearData] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  async function exportData() {
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = await api.exportUserData();
+      const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `pinllm-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importData(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.importUserData(await file.text());
+      setDone(true);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      if (importRef.current) importRef.current.value = "";
+    }
+  }
+
+  async function clearUserData() {
+    setConfirmingClearData(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await api.clearUserData();
+      window.location.reload();
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     void api
@@ -79,8 +127,50 @@ export default function PrivacyTab() {
         </button>
       </div>
 
+      <input
+        ref={importRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(event) => void importData(event.target.files?.[0])}
+      />
+      <div className="setting-row">
+        <div className="setting-row-text">
+          <div className="setting-row-label">Sauvegarder ou restaurer les données</div>
+          <div className="setting-row-hint">
+            Exporte les réglages, statistiques, personnalités et conversations. Les clés API et la licence
+            sont exclues.
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className="btn btn-sm" onClick={() => void exportData()} disabled={busy}>
+            Exporter
+          </button>
+          <button className="btn btn-sm" onClick={() => importRef.current?.click()} disabled={busy}>
+            Importer
+          </button>
+        </div>
+      </div>
+
+      <div className="setting-row setting-row-danger">
+        <div className="setting-row-text">
+          <div className="setting-row-label">Effacer les données locales</div>
+          <div className="setting-row-hint">
+            Supprime conversations, statistiques, réglages et personnalités. La licence et les clés API
+            restent intactes.
+          </div>
+        </div>
+        <button
+          className="btn btn-danger btn-sm"
+          onClick={() => setConfirmingClearData(true)}
+          disabled={busy}
+        >
+          Effacer les données
+        </button>
+      </div>
+
       <div className="field-hint" style={{ marginTop: 24, textAlign: "center" }}>
-        PinLLM {version ?? "…"}
+        PinLLM · Bêta privée · v{version ?? "…"}
       </div>
 
       {confirmingClear && (
@@ -90,6 +180,15 @@ export default function PrivacyTab() {
           confirmLabel="Effacer"
           onConfirm={() => void clearAllKeys()}
           onCancel={() => setConfirmingClear(false)}
+        />
+      )}
+      {confirmingClearData && (
+        <DangerConfirmModal
+          title="Effacer toutes les données locales ?"
+          message="Les conversations, statistiques, réglages et personnalités seront supprimés. Exporte une sauvegarde avant de continuer si tu souhaites les conserver."
+          confirmLabel="Effacer définitivement"
+          onConfirm={() => void clearUserData()}
+          onCancel={() => setConfirmingClearData(false)}
         />
       )}
     </div>

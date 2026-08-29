@@ -12,14 +12,16 @@ import type {
   LicenseStatus,
   ModelInfo,
   ModelStat,
+  ProductData,
   ProviderInfo,
   ProviderKeyStatus,
   Soul,
+  RoutingDecision,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
 } from "@/types";
-import { DEFAULT_APP_SETTINGS } from "@/types";
+import { DEFAULT_APP_SETTINGS, DEFAULT_PRODUCT_DATA } from "@/types";
 import type { PinLLMApi } from "./api";
 
 // Miroir approximatif, pour la démo navigateur, du registre réel de
@@ -231,6 +233,33 @@ const MOCK_MODELS: Record<string, ModelInfo[]> = {
   ],
 };
 
+function enrichMockModel(provider: string, model: ModelInfo): ModelInfo {
+  const id = model.id.toLowerCase();
+  const isFast = /flash|haiku|luna|mini|small/.test(id);
+  const isPremium = /opus|pro|terra|sonnet|120b/.test(id);
+  const isLocal = provider === "ollama" || provider === "codex";
+  return {
+    ...model,
+    provider,
+    inputCostPer1m: isLocal ? undefined : isFast ? 0.2 : isPremium ? 3 : 1,
+    outputCostPer1m: isLocal ? undefined : isFast ? 1 : isPremium ? 15 : 5,
+    supportsVision: provider === "anthropic" || provider === "google" || /gpt/.test(id),
+    supportsTools: true,
+    supportsReasoning: isPremium,
+    supportsStructuredOutput: true,
+    qualityScore: isFast ? 78 : isPremium ? 92 : 85,
+    speedScore: isFast ? 94 : isPremium ? 68 : 82,
+    isLocal,
+    status: "available",
+  };
+}
+
+function allMockModels(): ModelInfo[] {
+  return Object.entries(MOCK_MODELS).flatMap(([provider, models]) =>
+    models.map((model) => enrichMockModel(provider, model))
+  );
+}
+
 /**
  * Backend factice, utilisé uniquement quand l'app tourne dans un navigateur
  * ordinaire (npm run dev, hors shell Tauri) — voir tauri.ts. Permet de
@@ -250,10 +279,12 @@ const files = new Map<string, string>([
   ["notes.txt", "TODO: remplacer par un vrai workspace une fois l'app lancée via `npm run tauri dev`.\n"],
 ]);
 let history: HistoryEntry[] = [];
+const deletedByTrash = new Map<string, Map<string, string>>();
 const providerOverrides = new Map<string, { baseUrl?: string }>();
 const mockActionCounts: Record<string, ActionCounts> = {};
 const mockByModel = new Map<string, ModelStat>();
 const mockTodayTokens = { input: 0, output: 0, costUsd: 0, requests: 0 };
+const mockRouting = { requests: 0, baselineCostUsd: 0, actualCostUsd: 0 };
 let mockSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
 // Mode démo : aucune vérification cryptographique — n'importe quelle clé
 // non vide "active" une fausse licence, pour pouvoir tester l'écran de
@@ -261,6 +292,9 @@ let mockSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
 let mockLicense: LicenseStatus = { state: "none" };
 let mockConversations: Conversation[] = [];
 let mockSoul: Soul = { chat: "", work: "" };
+let mockMemory = "";
+let mockProductData: ProductData = structuredClone(DEFAULT_PRODUCT_DATA);
+let mockTasks: import("@/types").ScheduledTask[] = [];
 
 /** Simule des tokens + un coût plausible, pour rendre le panneau Statistiques testable en mode démo. */
 function mockUsage(provider: string, model: string) {
@@ -326,6 +360,28 @@ export const mockApi: PinLLMApi = {
     if (content === undefined) throw { kind: "InvalidPath", message: `fichier introuvable : ${path}` };
     return { path, content, truncated: false } satisfies FileContent;
   },
+  async readFileRange(path, startLine, endLine) {
+    const file = await this.readFile(path);
+    const content = file.content
+      .split(/\r?\n/)
+      .slice(Math.max(0, startLine - 1), endLine)
+      .map((line, index) => `${String(startLine + index).padStart(6)}  ${line}`)
+      .join("\n");
+    return { ...file, content, truncated: false };
+  },
+  async searchText(query, path, maxResults = 100) {
+    const prefix = path ? `${path.replace(/\/$/, "")}/` : "";
+    const matches: Array<{ path: string; line: number; text: string }> = [];
+    for (const [filePath, content] of files.entries()) {
+      if (prefix && !filePath.startsWith(prefix)) continue;
+      content.split(/\r?\n/).forEach((line, index) => {
+        if (matches.length < maxResults && line.toLowerCase().includes(query.toLowerCase())) {
+          matches.push({ path: filePath, line: index + 1, text: line });
+        }
+      });
+    }
+    return matches;
+  },
 
   async listDir(path) {
     await delay(150);
@@ -381,6 +437,43 @@ export const mockApi: PinLLMApi = {
     const entry = appendHistory({ kind: "writeFile", path, previousContent: original, newContent });
     return { path, created: false, historyId: entry.id } satisfies WriteResult;
   },
+  async applyPatchFile(path, edits) {
+    const original = files.get(path);
+    if (original === undefined) throw { kind: "InvalidPath", message: `fichier introuvable : ${path}` };
+    let next = original;
+    for (const edit of edits) {
+      const count = next.split(edit.search).length - 1;
+      if (count !== 1)
+        throw { kind: "Validation", message: `le patch exige une occurrence unique, ${count} trouvée(s)` };
+      next = next.replace(edit.search, edit.replace);
+    }
+    files.set(path, next);
+    const entry = appendHistory({ kind: "writeFile", path, previousContent: original, newContent: next });
+    return { path, created: false, historyId: entry.id };
+  },
+  async movePath(from, to) {
+    const moved = Array.from(files.entries()).filter(
+      ([path]) => path === from || path.startsWith(`${from}/`)
+    );
+    if (!moved.length) throw { kind: "InvalidPath", message: `chemin introuvable : ${from}` };
+    for (const [path, content] of moved) {
+      files.delete(path);
+      files.set(`${to}${path.slice(from.length)}`, content);
+    }
+    const entry = appendHistory({ kind: "movePath", from, to });
+    return { path: to, historyId: entry.id };
+  },
+  async deletePath(path) {
+    const deleted = new Map(
+      Array.from(files.entries()).filter(([filePath]) => filePath === path || filePath.startsWith(`${path}/`))
+    );
+    if (!deleted.size) throw { kind: "InvalidPath", message: `chemin introuvable : ${path}` };
+    for (const filePath of deleted.keys()) files.delete(filePath);
+    const trashName = nextId();
+    deletedByTrash.set(trashName, deleted);
+    const entry = appendHistory({ kind: "deletePath", path, trashName });
+    return { path, historyId: entry.id };
+  },
 
   async getHistory() {
     return history;
@@ -389,9 +482,22 @@ export const mockApi: PinLLMApi = {
   async undoAction(id) {
     const entry = history.find((h) => h.id === id);
     if (!entry) throw { kind: "HistoryEntryNotFound", message: id };
-    if (entry.action.kind !== "writeFile") throw { kind: "InvalidPath", message: "non annulable" };
-    if (entry.action.previousContent === undefined) files.delete(entry.action.path);
-    else files.set(entry.action.path, entry.action.previousContent);
+    if (entry.action.kind === "writeFile") {
+      if (entry.action.previousContent === undefined) files.delete(entry.action.path);
+      else files.set(entry.action.path, entry.action.previousContent);
+    } else if (entry.action.kind === "movePath") {
+      const action = entry.action;
+      const moved = Array.from(files.entries()).filter(
+        ([path]) => path === action.to || path.startsWith(`${action.to}/`)
+      );
+      for (const [path, content] of moved) {
+        files.delete(path);
+        files.set(`${action.from}${path.slice(action.to.length)}`, content);
+      }
+    } else if (entry.action.kind === "deletePath") {
+      for (const [path, content] of deletedByTrash.get(entry.action.trashName) ?? [])
+        files.set(path, content);
+    } else throw { kind: "InvalidPath", message: "non annulable" };
     entry.undone = true;
   },
 
@@ -406,6 +512,19 @@ export const mockApi: PinLLMApi = {
       truncated: false,
       historyId: entry.id,
     } satisfies CommandResult;
+  },
+  async gitStatus() {
+    return { stdout: "## main\n M src/index.ts\n", stderr: "", exitCode: 0 };
+  },
+  async gitDiff(staged) {
+    return {
+      stdout: staged ? "(aucun diff indexé)" : "diff --git a/src/index.ts b/src/index.ts\n",
+      stderr: "",
+      exitCode: 0,
+    };
+  },
+  async gitCommit(message) {
+    return { stdout: `[main mock] ${message}\n`, stderr: "", exitCode: 0 };
   },
 
   async saveApiKey(provider, key) {
@@ -436,7 +555,60 @@ export const mockApi: PinLLMApi = {
 
   async listModels(provider) {
     await delay(300);
-    return MOCK_MODELS[provider] ?? [];
+    return (MOCK_MODELS[provider] ?? []).map((model) => enrichMockModel(provider, model));
+  },
+  async listAvailableModels() {
+    await delay(180);
+    return allMockModels();
+  },
+  async routeModel(request) {
+    await delay(80);
+    const candidates = request.candidates.filter(
+      (model) =>
+        (!request.requiresTools || model.supportsTools) &&
+        (!request.attachmentMimeTypes.some((mime) => mime.startsWith("image/")) || model.supportsVision)
+    );
+    if (!candidates.length) throw new Error("Aucun modele compatible disponible");
+    const estimate = (model: ModelInfo) =>
+      model.isLocal
+        ? 0
+        : model.inputCostPer1m !== undefined && model.outputCostPer1m !== undefined
+          ? (request.contextTokens / 1_000_000) * model.inputCostPer1m + (1_200 / 1_000_000) * model.outputCostPer1m
+          : undefined;
+    const ranked = [...candidates].sort((left, right) => {
+      const qualityPenaltyLeft = Math.max(0, request.minimumQualityTarget - (left.qualityScore ?? 0)) * 100;
+      const qualityPenaltyRight = Math.max(0, request.minimumQualityTarget - (right.qualityScore ?? 0)) * 100;
+      const leftScore = qualityPenaltyLeft + (estimate(left) ?? 1) * 10_000 - (left.speedScore ?? 0);
+      const rightScore = qualityPenaltyRight + (estimate(right) ?? 1) * 10_000 - (right.speedScore ?? 0);
+      return leftScore - rightScore;
+    });
+    const chosen = ranked[0];
+    return {
+      provider: chosen.provider ?? "",
+      model: chosen.id,
+      label: chosen.label,
+      profile: request.profile,
+      taskKind: /code|bug|test|repo/i.test(request.prompt) ? "code" : "general",
+      reasons: [
+        `Qualite estimee ${chosen.qualityScore ?? 0} / 100`,
+        chosen.isLocal ? "Execution locale disponible" : "Qualite, cout et vitesse equilibres",
+      ],
+      estimatedCostUsd: estimate(chosen),
+      baselineCostUsd: Math.max(...ranked.map((model) => estimate(model) ?? 0)),
+      estimatedInputTokens: request.contextTokens,
+      estimatedOutputTokens: 1_200,
+      confidence: 84,
+      qualityScore: chosen.qualityScore ?? 0,
+      alternatives: ranked.slice(1, 5).map((model) => ({
+        provider: model.provider ?? "",
+        model: model.id,
+        label: model.label,
+        qualityScore: model.qualityScore ?? 0,
+        speedScore: model.speedScore ?? 0,
+        estimatedCostUsd: estimate(model),
+      })),
+      source: "localPolicy",
+    } satisfies RoutingDecision;
   },
 
   async connectProviderOAuth(provider) {
@@ -503,10 +675,24 @@ export const mockApi: PinLLMApi = {
       usage,
     } satisfies ChatResponse;
   },
+  async cancelChatCompletion() {},
+  async chatCompletionStream(provider, model, messages, _temperature, _requestId, onDelta) {
+    const response = await this.chatCompletion(provider, model, messages, [], undefined);
+    for (const word of (response.content ?? "").split(/(?<=\s)/)) {
+      onDelta(word);
+      await delay(15);
+    }
+    return response;
+  },
 
   async recordActionStat(kind, status) {
     const bucket = (mockActionCounts[kind] ??= { success: 0, error: 0, rejected: 0 });
     if (status === "success" || status === "error" || status === "rejected") bucket[status]++;
+  },
+  async recordRoutingOutcome(baselineCostUsd, actualCostUsd) {
+    mockRouting.requests += 1;
+    mockRouting.baselineCostUsd += baselineCostUsd;
+    mockRouting.actualCostUsd += actualCostUsd;
   },
 
   async resetUsageStats() {
@@ -514,6 +700,9 @@ export const mockApi: PinLLMApi = {
     mockTodayTokens.output = 0;
     mockTodayTokens.costUsd = 0;
     mockTodayTokens.requests = 0;
+    mockRouting.requests = 0;
+    mockRouting.baselineCostUsd = 0;
+    mockRouting.actualCostUsd = 0;
     mockByModel.clear();
     for (const key of Object.keys(mockActionCounts)) delete mockActionCounts[key];
   },
@@ -585,6 +774,52 @@ export const mockApi: PinLLMApi = {
     await delay(60);
     mockSoul = { chat, work };
   },
+  async exportUserData() {
+    return JSON.stringify({ formatVersion: 1, files: {} }, null, 2);
+  },
+  async importUserData() {},
+  async clearUserData() {
+    mockConversations = [];
+    mockSettings = { ...DEFAULT_APP_SETTINGS };
+    mockSoul = { chat: "", work: "" };
+  },
+  async getMemory() {
+    return mockMemory;
+  },
+  async saveMemory(content) {
+    mockMemory = content;
+  },
+  async getProductData() {
+    return structuredClone(mockProductData);
+  },
+  async saveProductData(data) {
+    mockProductData = structuredClone(data);
+  },
+  async listPluginTools() {
+    return [];
+  },
+  async executePluginTool(name) {
+    return { stdout: `Plugin ${name} exécuté en mode démo.`, stderr: "", exitCode: 0 };
+  },
+  async openPluginsDirectory() {},
+  async listTasks() {
+    return mockTasks;
+  },
+  async saveTask(task) {
+    const index = mockTasks.findIndex((item) => item.id === task.id);
+    if (index >= 0) mockTasks[index] = task;
+    else mockTasks.push(task);
+  },
+  async deleteTask(id) {
+    mockTasks = mockTasks.filter((task) => task.id !== id);
+  },
+  async runTaskNow(id) {
+    const task = mockTasks.find((item) => item.id === id);
+    if (!task) throw new Error("Tâche introuvable");
+    task.lastRunMs = Date.now();
+    task.lastResult = "Résultat de démonstration";
+    return task.lastResult;
+  },
 
   async getUsageStats() {
     await delay(120);
@@ -600,6 +835,16 @@ export const mockApi: PinLLMApi = {
       daily: [{ date: new Date().toISOString().slice(0, 10), ...today, costUsd: mockTodayTokens.costUsd }],
       actionCounts: mockActionCounts,
       hasUnpricedModels: false,
+      routedRequestsMonth: mockRouting.requests,
+      estimatedWithoutTokRouterUsd: mockRouting.baselineCostUsd,
+      actualWithTokRouterUsd: mockRouting.actualCostUsd,
+      savedByTokRouterUsd: Math.max(0, mockRouting.baselineCostUsd - mockRouting.actualCostUsd),
+      savedByTokRouterPct:
+        mockRouting.baselineCostUsd > 0
+          ? (Math.max(0, mockRouting.baselineCostUsd - mockRouting.actualCostUsd) /
+              mockRouting.baselineCostUsd) *
+            100
+          : 0,
     } satisfies UsageStats;
   },
 };

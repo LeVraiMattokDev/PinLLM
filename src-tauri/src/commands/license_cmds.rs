@@ -14,6 +14,7 @@
 
 use std::path::PathBuf;
 
+use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
@@ -27,9 +28,32 @@ const RECHECK_INTERVAL_SECS: i64 = 7 * 24 * 3600;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredLicense {
-    license_key: String,
+    /// Champ de migration uniquement. Les nouvelles sauvegardes n'ecrivent
+    /// jamais la cle dans ce fichier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    license_key: Option<String>,
     /// Unix seconds, dernière fois où le serveur a confirmé "valide".
     last_verified_at: i64,
+}
+
+const LICENSE_KEYRING_SERVICE: &str = "ch.mattok.pinllm";
+const LICENSE_KEYRING_ACCOUNT: &str = "license";
+
+fn license_entry() -> AppResult<Entry> {
+    Ok(Entry::new(LICENSE_KEYRING_SERVICE, LICENSE_KEYRING_ACCOUNT)?)
+}
+
+fn load_license_key() -> AppResult<Option<String>> {
+    match license_entry()?.get_password() {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn save_license_key(value: &str) -> AppResult<()> {
+    license_entry()?.set_password(value)?;
+    Ok(())
 }
 
 fn now() -> i64 {
@@ -117,9 +141,23 @@ fn none_status() -> LicenseStatus {
 pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> AppResult<LicenseStatus> {
     let stored = load_stored(&app).ok().flatten();
 
-    let Some(stored) = stored else {
+    let Some(mut stored) = stored else {
         *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
         return Ok(none_status());
+    };
+    let license_key = match load_license_key()? {
+        Some(value) => value,
+        None => match stored.license_key.take() {
+            Some(legacy) => {
+                save_license_key(&legacy)?;
+                let _ = save_stored(&app, &stored);
+                legacy
+            }
+            None => {
+                *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                return Ok(none_status());
+            }
+        },
     };
 
     // `license.json` n'est pas signé (voir son commentaire de module) : rien
@@ -135,9 +173,9 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
         return Ok(valid_status(stored.last_verified_at, false));
     }
 
-    let status = match license::verify_online(&state.http_client, &stored.license_key).await {
+    let status = match license::verify_online(&state.http_client, &license_key).await {
         Ok(LicenseCheckResult::Valid) => {
-            let refreshed = StoredLicense { license_key: stored.license_key, last_verified_at: now() };
+            let refreshed = StoredLicense { license_key: None, last_verified_at: now() };
             let _ = save_stored(&app, &refreshed);
             *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
             valid_status(refreshed.last_verified_at, false)
@@ -175,7 +213,8 @@ pub async fn activate_license(
 
     match license::verify_online(&state.http_client, &key).await? {
         LicenseCheckResult::Valid => {
-            let stored = StoredLicense { license_key: key, last_verified_at: now() };
+            save_license_key(&key)?;
+            let stored = StoredLicense { license_key: None, last_verified_at: now() };
             save_stored(&app, &stored)?;
             *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
             Ok(valid_status(stored.last_verified_at, false))
@@ -192,6 +231,10 @@ pub fn deactivate_license(app: AppHandle, state: State<'_, AppState>) -> AppResu
     let path = license_store_path(&app)?;
     if path.exists() {
         std::fs::remove_file(path)?;
+    }
+    match license_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(error) => return Err(error.into()),
     }
     *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
     Ok(())

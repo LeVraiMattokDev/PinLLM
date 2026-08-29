@@ -4,11 +4,11 @@ import { api } from "@/lib/tauri";
 import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
 import { errorMessage } from "@/types";
 import BudgetIndicator from "./BudgetIndicator";
+import pinLlmLogo from "@/assets/pinllm-logo.png";
 import {
   IconChat,
   IconFolder,
   IconHistory,
-  IconPin,
   IconSettings,
   IconStats,
   IconWork,
@@ -33,6 +33,11 @@ export default function TitleBar() {
 
   const mode = usePinLLMStore((s) => s.mode);
   const setMode = usePinLLMStore((s) => s.setMode);
+  const setProductArea = usePinLLMStore((s) => s.setProductArea);
+  const routingProfile = usePinLLMStore((s) => s.routingProfile);
+  const setRoutingProfile = usePinLLMStore((s) => s.setRoutingProfile);
+  const lastRoutingDecision = usePinLLMStore((s) => s.lastRoutingDecision);
+  const availableModelsLoading = usePinLLMStore((s) => s.availableModelsLoading);
 
   const setSettingsOpen = usePinLLMStore((s) => s.setSettingsOpen);
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
@@ -40,8 +45,43 @@ export default function TitleBar() {
   const clearConversation = usePinLLMStore((s) => s.clearConversation);
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
   const pendingConfirmation = usePinLLMStore((s) => s.pendingConfirmation);
+  const settings = usePinLLMStore((s) => s.settings);
 
   const ready = useCurrentProviderReady();
+  const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+  const providerMenuRef = useRef<HTMLDivElement>(null);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
+  const selectedProvider = providers.find((item) => item.id === provider);
+  const sortedModels = [...models].sort((a, b) => {
+    const aFav = settings.favoriteModels.includes(`${provider}:${a.id}`) ? 1 : 0;
+    const bFav = settings.favoriteModels.includes(`${provider}:${b.id}`) ? 1 : 0;
+    return bFav - aFav || a.label.localeCompare(b.label);
+  });
+
+  useEffect(() => {
+    if (!providerMenuOpen && !modelMenuOpen) return;
+
+    function closeMenus(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!providerMenuRef.current?.contains(target)) setProviderMenuOpen(false);
+      if (!modelMenuRef.current?.contains(target)) setModelMenuOpen(false);
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setProviderMenuOpen(false);
+        setModelMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeMenus);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeMenus);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [providerMenuOpen, modelMenuOpen]);
 
   // Extrait de l'effet pour être ré-appelable depuis le bouton "Réessayer"
   // (voir le champ modèle plus bas) sans dupliquer la logique.
@@ -55,7 +95,7 @@ export default function TitleBar() {
       .then((list) => {
         if (cancelled) return;
         setModels(list);
-        if (list.length && !list.some((m) => m.id === model)) setModel(list[0].id);
+        if (list.length && !usePinLLMStore.getState().model) setModel(list[0].id);
       })
       .catch((e) => !cancelled && setModelsError(errorMessage(e)))
       .finally(() => !cancelled && setModelsLoading(false));
@@ -109,8 +149,11 @@ export default function TitleBar() {
   return (
     <div className="titlebar">
       <div className="titlebar-brand">
-        <IconPin style={{ color: "var(--accent)" }} />
-        PinLLM
+        <img className="brand-logo" src={pinLlmLogo} alt="" aria-hidden="true" />
+        <span>PinLLM</span>
+        <span className="titlebar-beta" title="Bêta privée">
+          Bêta
+        </span>
       </div>
 
       {workspace && (
@@ -136,7 +179,10 @@ export default function TitleBar() {
       <div className="mode-toggle">
         <button
           className={mode === "chat" ? "active" : ""}
-          onClick={() => setMode("chat")}
+          onClick={() => {
+            setMode("chat");
+            setProductArea("chat");
+          }}
           disabled={agentRunning}
         >
           <IconChat width={13} height={13} />
@@ -144,56 +190,164 @@ export default function TitleBar() {
         </button>
         <button
           className={mode === "work" ? "active" : ""}
-          onClick={() => setMode("work")}
+          onClick={() => {
+            setMode("work");
+            setProductArea("pincode");
+          }}
           disabled={agentRunning}
         >
           <IconWork width={13} height={13} />
-          Work
+          PinCode
+        </button>
+        <button
+          className={mode === "compare" ? "active" : ""}
+          onClick={() => {
+            setMode("compare");
+            setProductArea("chat");
+          }}
+          disabled={agentRunning}
+        >
+          <IconChat width={13} height={13} />
+          Council
         </button>
       </div>
 
       <div className="titlebar-spacer" />
 
-      <select
-        className="select-inline"
-        value={provider}
-        disabled={agentRunning || providers.length === 0}
-        onChange={(e) => setProvider(e.target.value)}
-      >
-        {providers.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
+      <label className="routing-profile-select" title="Auto Model powered by TokRouter policy">
+        <span>Model</span>
+        <select
+          role="listbox"
+          aria-label="Profil de routing"
+          value={routingProfile}
+          disabled={agentRunning}
+          onChange={(event) => setRoutingProfile(event.target.value as typeof routingProfile)}
+        >
+          <option value="auto">Auto</option>
+          <option value="fast">Fast</option>
+          <option value="balanced">Balanced</option>
+          <option value="best">Best</option>
+          <option value="cheap">Cheap</option>
+          <option value="code">Code</option>
+          <option value="research">Research</option>
+          <option value="manual">Advanced / Manual</option>
+        </select>
+      </label>
 
-      {/*
-        Combobox plutôt que <select> : quand le listing des modèles échoue
-        (Ollama non lancé, endpoint personnalisé sans /models, proxy
-        d'entreprise…) un <select> figé sur une option non sélectionnable
-        rendait le fournisseur totalement inutilisable — aucun moyen de
-        taper un id de modèle à la main. La <datalist> garde l'auto-
-        complétion quand le listing fonctionne ; la saisie libre reste
-        toujours possible sinon.
-      */}
-      <input
-        className={`select-inline${modelsError ? " select-inline-error" : ""}`}
-        list="titlebar-models"
-        value={model}
-        disabled={agentRunning || !ready}
-        onChange={(e) => setModel(e.target.value)}
-        placeholder={!ready ? "Clé API requise" : modelsLoading ? "Chargement…" : "id du modèle…"}
-        title={modelsError ?? undefined}
-        spellCheck={false}
-        autoComplete="off"
-      />
-      <datalist id="titlebar-models">
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label}
-          </option>
-        ))}
-      </datalist>
+      {routingProfile !== "manual" && (
+        <div className="auto-model-status" title={lastRoutingDecision?.reasons.join(" · ")}>
+          <span className="auto-dot" />
+          <span>
+            {availableModelsLoading
+              ? "Discovering models"
+              : lastRoutingDecision
+                ? `${lastRoutingDecision.label} · ${lastRoutingDecision.confidence}%`
+                : "TokRouter ready"}
+          </span>
+        </div>
+      )}
+
+      <div className={`provider-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={providerMenuRef}>
+        <button
+          type="button"
+          className="provider-select-trigger"
+          aria-haspopup="listbox"
+          aria-expanded={providerMenuOpen}
+          disabled={agentRunning || providers.length === 0}
+          onClick={() => setProviderMenuOpen((open) => !open)}
+        >
+          <span>{selectedProvider?.name ?? "Choisir un fournisseur"}</span>
+          <span className="provider-select-chevron" aria-hidden="true" />
+        </button>
+        {providerMenuOpen && (
+          <div className="provider-select-menu" role="listbox" aria-label="Fournisseur LLM">
+            {providers.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={item.id === provider}
+                className={item.id === provider ? "active" : ""}
+                onClick={() => {
+                  setProvider(item.id);
+                  setProviderMenuOpen(false);
+                  setModelMenuOpen(false);
+                }}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className={`model-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={modelMenuRef}>
+        <input
+          className={`select-inline${modelsError ? " select-inline-error" : ""}`}
+          role="combobox"
+          aria-expanded={modelMenuOpen}
+          aria-controls="titlebar-model-menu"
+          aria-autocomplete="list"
+          value={model}
+          disabled={agentRunning}
+          onFocus={() => sortedModels.length > 0 && setModelMenuOpen(true)}
+          onChange={(e) => {
+            setModel(e.target.value);
+            if (sortedModels.length > 0) setModelMenuOpen(true);
+          }}
+          placeholder={!ready ? "Clé API requise" : modelsLoading ? "Chargement…" : "id du modèle…"}
+          title={modelsError ?? undefined}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <button
+          type="button"
+          className="model-select-toggle"
+          aria-label="Afficher les modèles"
+          aria-expanded={modelMenuOpen}
+          disabled={agentRunning || sortedModels.length === 0}
+          onClick={() => setModelMenuOpen((open) => !open)}
+        >
+          <span className="provider-select-chevron" aria-hidden="true" />
+        </button>
+        {modelMenuOpen && sortedModels.length > 0 && (
+          <div id="titlebar-model-menu" className="model-select-menu" role="listbox" aria-label="Modèle LLM">
+            {sortedModels.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={item.id === model}
+                className={item.id === model ? "active" : ""}
+                onClick={() => {
+                  setModel(item.id);
+                  setModelMenuOpen(false);
+                }}
+              >
+                <span>{item.label}</span>
+                {settings.favoriteModels.includes(`${provider}:${item.id}`) && <span aria-hidden="true">★</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="icon-btn"
+        disabled={!provider || !model}
+        title="Ajouter ou retirer ce modèle des favoris"
+        onClick={() => {
+          const key = `${provider}:${model}`;
+          const favoriteModels = settings.favoriteModels.includes(key)
+            ? settings.favoriteModels.filter((item) => item !== key)
+            : [...settings.favoriteModels, key];
+          const next = { ...settings, favoriteModels };
+          usePinLLMStore.getState().setSettings(next);
+          void api.saveSettings(next).catch(() => {});
+        }}
+      >
+        {settings.favoriteModels.includes(`${provider}:${model}`) ? "★" : "☆"}
+      </button>
       {modelsError && (
         <button
           type="button"
@@ -214,7 +368,7 @@ export default function TitleBar() {
         disabled={!!pendingConfirmation}
       >
         <IconHistory width={15} height={15} />
-        Historique
+        <span className="icon-btn-label">Historique</span>
       </button>
       <button
         className="icon-btn icon-btn-labeled"
@@ -223,7 +377,7 @@ export default function TitleBar() {
         disabled={!!pendingConfirmation}
       >
         <IconStats width={15} height={15} />
-        Stats
+        <span className="icon-btn-label">Stats</span>
       </button>
       <button
         className="icon-btn icon-btn-labeled"
@@ -232,7 +386,7 @@ export default function TitleBar() {
         disabled={!!pendingConfirmation}
       >
         <IconSettings width={15} height={15} />
-        Paramètres
+        <span className="icon-btn-label">Paramètres</span>
       </button>
     </div>
   );

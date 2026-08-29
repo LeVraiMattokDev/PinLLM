@@ -2,12 +2,13 @@
 //! (`llm::providers`), jamais du frontend ou d'un plugin — voir le README,
 //! section sécurité, sur pourquoi les endpoints ne sont pas paramétrables.
 
+use base64::Engine;
 use serde_json::json;
 
 use crate::error::{AppError, AppResult};
 
 use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
-use super::{read_json_body, truncate_body_for_error, ModelInfo};
+use super::{read_json_body, truncate_body_for_error, ModelInfo, StreamCallback};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 // `max_tokens` est obligatoire côté API Messages (contrairement à OpenAI/
@@ -38,9 +39,31 @@ fn build_system_and_messages(messages: &[ChatMessage]) -> (Option<String>, Vec<s
                 }
             }
             Role::User => {
+                let mut blocks =
+                    vec![json!({ "type": "text", "text": m.content.clone().unwrap_or_default() })];
+                for attachment in &m.attachments {
+                    if attachment.mime_type.starts_with("image/") {
+                        blocks.push(json!({
+                            "type": "image",
+                            "source": { "type": "base64", "media_type": attachment.mime_type, "data": attachment.data }
+                        }));
+                    } else if attachment.mime_type == "application/pdf" {
+                        blocks.push(json!({
+                            "type": "document",
+                            "source": { "type": "base64", "media_type": "application/pdf", "data": attachment.data },
+                            "title": attachment.name
+                        }));
+                    } else if let Ok(bytes) =
+                        base64::engine::general_purpose::STANDARD.decode(&attachment.data)
+                    {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            blocks.push(json!({ "type": "text", "text": format!("Fichier {}:\n{}", attachment.name, text) }));
+                        }
+                    }
+                }
                 out.push(json!({
                     "role": "user",
-                    "content": [{ "type": "text", "text": m.content.clone().unwrap_or_default() }]
+                    "content": blocks
                 }));
             }
             Role::Assistant => {
@@ -199,6 +222,93 @@ pub async fn chat_completion(
     })
 }
 
+pub async fn chat_completion_stream(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    temperature: Option<f32>,
+    on_delta: StreamCallback,
+) -> AppResult<ChatResponse> {
+    let (system, msgs) = build_system_and_messages(messages);
+    let mut body =
+        json!({ "model": model, "max_tokens": DEFAULT_MAX_TOKENS, "messages": msgs, "stream": true });
+    if let Some(value) = system {
+        body["system"] = json!(value);
+    }
+    if let Some(value) = temperature {
+        body["temperature"] = json!(value);
+    }
+    let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
+    let mut response = client
+        .post(url)
+        .header("x-api-key", api_key)
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .json(&body)
+        .send()
+        .await?;
+    let status = response.status();
+    if !status.is_success() {
+        let (payload, raw) = read_json_body(response).await?;
+        let message = payload["error"]["message"].as_str().unwrap_or(&raw);
+        return Err(AppError::ProviderResponse(format!(
+            "Anthropic ({}): {}",
+            status,
+            truncate_body_for_error(message)
+        )));
+    }
+    let mut buffer = String::new();
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut stop_reason = "stop".to_string();
+    let mut input_tokens = 0;
+    let mut output_tokens = 0;
+    let mut received_bytes = 0usize;
+    while let Some(chunk) = response.chunk().await? {
+        received_bytes = received_bytes.saturating_add(chunk.len());
+        if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
+            return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
+        }
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(boundary) = buffer.find("\n\n") {
+            let event = buffer[..boundary].to_string();
+            buffer.drain(..boundary + 2);
+            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+                match payload["delta"]["type"].as_str() {
+                    Some("text_delta") => {
+                        if let Some(value) = payload["delta"]["text"].as_str() {
+                            content.push_str(value);
+                            on_delta(value.to_string());
+                        }
+                    }
+                    Some("thinking_delta") => {
+                        if let Some(value) = payload["delta"]["thinking"].as_str() {
+                            reasoning.push_str(value);
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some(reason) = payload["delta"]["stop_reason"].as_str() {
+                    stop_reason = if reason == "max_tokens" { "length" } else { "stop" }.to_string();
+                }
+                input_tokens = input_tokens
+                    .max(payload["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0) as u32);
+                output_tokens =
+                    output_tokens.max(payload["usage"]["output_tokens"].as_u64().unwrap_or(0) as u32);
+            }
+        }
+    }
+    Ok(ChatResponse {
+        content: (!content.is_empty()).then_some(content),
+        tool_calls: Vec::new(),
+        stop_reason,
+        usage: Some(Usage { input_tokens, output_tokens }),
+        reasoning: (!reasoning.is_empty()).then_some(reasoning),
+    })
+}
+
 /// `last_id`/`after_id` viennent de l'API elle-même (pas d'entrée
 /// utilisateur), mais on encode quand même par prudence plutôt que de faire
 /// confiance à leur contenu dans une chaîne de requête construite à la main.
@@ -253,7 +363,7 @@ pub async fn list_models(
         models.extend(payload["data"].as_array().into_iter().flatten().filter_map(|m| {
             let id = m["id"].as_str()?.to_string();
             let label = m["display_name"].as_str().unwrap_or(&id).to_string();
-            Some(ModelInfo { id, label })
+            Some(ModelInfo::basic(id, label))
         }));
 
         let has_more = payload["has_more"].as_bool().unwrap_or(false);

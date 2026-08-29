@@ -57,6 +57,9 @@ pub enum AppError {
 
     #[error("licence invalide : {0}")]
     LicenseInvalid(String),
+
+    #[error("requete annulee par l'utilisateur")]
+    Cancelled,
 }
 
 impl Serialize for AppError {
@@ -81,6 +84,7 @@ impl Serialize for AppError {
             AppError::AlreadyUndone => "AlreadyUndone",
             AppError::NoLicense => "NoLicense",
             AppError::LicenseInvalid(_) => "LicenseInvalid",
+            AppError::Cancelled => "Cancelled",
         };
         let mut state = serializer.serialize_struct("AppError", 2)?;
         state.serialize_field("kind", kind)?;

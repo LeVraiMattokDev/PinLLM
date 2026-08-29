@@ -9,10 +9,21 @@ const DAILY_WINDOW = 14;
 
 const ACTION_LABELS: Record<ActionKind, string> = {
   read_file: "Lecture de fichier",
+  read_file_range: "Lecture partielle",
+  search_text: "Recherche de texte",
   list_dir: "Liste de dossier",
   create_file: "Création de fichier",
   edit_file: "Modification de fichier",
+  apply_patch: "Patch de fichier",
+  move_path: "Déplacement de chemin",
+  delete_path: "Suppression récupérable",
   execute_command: "Commande shell",
+  remember_memory: "Ajout à la mémoire",
+  forget_memory: "Suppression de mémoire",
+  git_status: "État Git",
+  git_diff: "Diff Git",
+  git_commit: "Commit Git",
+  plugin_tool: "Outil plugin",
 };
 
 export default function StatsPanel() {

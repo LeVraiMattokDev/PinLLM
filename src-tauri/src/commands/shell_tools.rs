@@ -14,6 +14,36 @@ use super::{require_license, require_workspace};
 const MAX_OUTPUT_BYTES: usize = 200 * 1024;
 const TIMEOUT_SECS: u64 = 120;
 
+fn validate_command_policy(command: &str) -> AppResult<()> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() || trimmed.len() > 16_384 || trimmed.contains('\0') {
+        return Err(AppError::Validation("commande vide, invalide ou trop longue".to_string()));
+    }
+    let normalized = trimmed.to_ascii_lowercase().replace(['"', '\''], "");
+    let forbidden = [
+        "rm -rf /",
+        "rm -fr /",
+        "rm -rf ~",
+        "mkfs.",
+        "diskpart",
+        "format c:",
+        "del /s /q c:\\",
+        "rd /s /q c:\\",
+        "remove-item -recurse c:\\",
+        "remove-item -recurse $env:userprofile",
+        "cipher /w:",
+        "bcdedit ",
+        "shutdown /s",
+        ":(){:|:&};:",
+    ];
+    if forbidden.iter().any(|pattern| normalized.contains(pattern)) {
+        return Err(AppError::Validation(
+            "commande bloquee par la politique de securite PinCode".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandResult {
@@ -54,6 +84,7 @@ pub async fn execute_command(state: State<'_, AppState>, command: String) -> App
     // — execute_command, l'outil le plus puissant des trois, ne l'appliquait
     // pas, malgré ce que prétendait le commentaire sur `require_license`.
     require_license(&state)?;
+    validate_command_policy(&command)?;
     let root = require_workspace(&state)?;
 
     let mut cmd = if cfg!(target_os = "windows") {
@@ -104,4 +135,22 @@ pub async fn execute_command(state: State<'_, AppState>, command: String) -> App
         truncated: stdout_truncated || stderr_truncated,
         history_id,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_command_policy;
+
+    #[test]
+    fn blocks_obviously_destructive_machine_wide_commands() {
+        assert!(validate_command_policy("rm -rf /").is_err());
+        assert!(validate_command_policy("Remove-Item -Recurse C:\\Windows").is_err());
+        assert!(validate_command_policy("diskpart /s wipe.txt").is_err());
+    }
+
+    #[test]
+    fn allows_normal_project_commands() {
+        assert!(validate_command_policy("npm test").is_ok());
+        assert!(validate_command_policy("cargo clippy --all-targets").is_ok());
+    }
 }

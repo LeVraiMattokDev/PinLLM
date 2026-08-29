@@ -19,6 +19,34 @@ fn default_max_tool_iterations() -> u32 {
     25
 }
 
+fn default_context_budget_tokens() -> u32 {
+    32_000
+}
+
+fn default_max_tool_output_chars() -> u32 {
+    20_000
+}
+
+fn default_agent_profile() -> String {
+    "balanced".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelTarget {
+    pub provider: String,
+    pub model: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutingRule {
+    pub provider: String,
+    pub model: String,
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
 /// Chaque champ a un `#[serde(default = "...")]` pour qu'un `settings.json`
 /// ancien ou partiel (après ajout d'un futur champ) se désérialise toujours
 /// sans erreur. Ne PAS dériver `Default` : `bool::default()` vaut `false`,
@@ -65,6 +93,27 @@ pub struct AppSettings {
     /// côté frontend, jamais la limite au dossier de travail côté backend.
     #[serde(default)]
     pub auto_approve_work: bool,
+    /// Autorisation separee pour le shell. Elle n'est jamais activee par une
+    /// migration ou par le mode automatique des outils fichier.
+    #[serde(default)]
+    pub auto_approve_shell: bool,
+    /// Réessaie les appels LLM transitoirement échoués. Désactivé par défaut
+    /// pour préserver le comportement historique et éviter toute dépense
+    /// supplémentaire sans choix explicite de l'utilisateur.
+    #[serde(default)]
+    pub auto_retry_on_failure: bool,
+    #[serde(default = "default_context_budget_tokens")]
+    pub context_budget_tokens: u32,
+    #[serde(default = "default_max_tool_output_chars")]
+    pub max_tool_output_chars: u32,
+    #[serde(default = "default_agent_profile")]
+    pub agent_profile: String,
+    #[serde(default)]
+    pub comparison_targets: Vec<ModelTarget>,
+    #[serde(default)]
+    pub routing_rules: Vec<RoutingRule>,
+    #[serde(default)]
+    pub favorite_models: Vec<String>,
     #[serde(default)]
     pub monthly_budget_usd: Option<f64>,
     /// Présentation/tutoriel de premier lancement (OnboardingTour.tsx) déjà
@@ -88,6 +137,14 @@ impl Default for AppSettings {
             temperature: None,
             confirm_reads: false,
             auto_approve_work: false,
+            auto_approve_shell: false,
+            auto_retry_on_failure: false,
+            context_budget_tokens: default_context_budget_tokens(),
+            max_tool_output_chars: default_max_tool_output_chars(),
+            agent_profile: default_agent_profile(),
+            comparison_targets: Vec::new(),
+            routing_rules: Vec::new(),
+            favorite_models: Vec::new(),
             monthly_budget_usd: None,
             onboarding_seen: false,
         }

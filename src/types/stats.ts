@@ -39,4 +39,9 @@ export interface UsageStats {
   daily: DayStat[];
   actionCounts: Record<string, ActionCounts>;
   hasUnpricedModels: boolean;
+  routedRequestsMonth: number;
+  estimatedWithoutTokRouterUsd: number;
+  actualWithTokRouterUsd: number;
+  savedByTokRouterUsd: number;
+  savedByTokRouterPct: number;
 }

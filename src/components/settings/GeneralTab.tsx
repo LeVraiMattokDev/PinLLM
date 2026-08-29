@@ -30,9 +30,7 @@ export default function GeneralTab({ settings, onChange, onReplayOnboarding }: P
       <div className="setting-row">
         <div className="setting-row-text">
           <div className="setting-row-label">Mode par défaut au lancement</div>
-          <div className="setting-row-hint">
-            Chat (réponse simple, aucun outil) ou Work (boucle agentique complète).
-          </div>
+          <div className="setting-row-hint">Chat, Work ou Comparer plusieurs modèles en parallèle.</div>
         </div>
         <select
           className="select-inline"
@@ -41,6 +39,7 @@ export default function GeneralTab({ settings, onChange, onReplayOnboarding }: P
         >
           <option value="work">Work</option>
           <option value="chat">Chat</option>
+          <option value="compare">Comparer</option>
         </select>
       </div>
 

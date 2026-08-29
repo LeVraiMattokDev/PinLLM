@@ -191,7 +191,14 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
 pub fn ensure_pinllm_dir(root: &Path) -> AppResult<PathBuf> {
     let dir = root.join(".pinllm");
     std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+    let metadata = std::fs::symlink_metadata(&dir)?;
+    let canonical = dunce::canonicalize(&dir)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() || canonical != dir {
+        return Err(AppError::PathEscapesWorkspace(
+            "le dossier interne .pinllm ne peut pas etre un lien ou une redirection".to_string(),
+        ));
+    }
+    Ok(canonical)
 }
 
 #[cfg(test)]
@@ -319,5 +326,12 @@ mod tests {
         std::fs::write(root.join(".pinllm").join("history.json"), "{}").unwrap();
         let err = resolve_in_workspace(&root, ".PINLLM/history.json").unwrap_err();
         assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    #[test]
+    fn internal_metadata_path_must_be_a_real_directory() {
+        let (_dir, root) = workspace();
+        std::fs::write(root.join(".pinllm"), "not a directory").unwrap();
+        assert!(ensure_pinllm_dir(&root).is_err());
     }
 }

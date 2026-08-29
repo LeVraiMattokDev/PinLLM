@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { usePinLLMStore } from "@/lib/store";
+import { api } from "@/lib/tauri";
 import {
   deleteConversation,
   listConversations,
@@ -12,19 +13,27 @@ import { errorMessage, type ConversationSummary } from "@/types";
 import { IconChat, IconPlus, IconTrash, IconWork } from "@/components/icons";
 import DangerConfirmModal from "@/components/settings/DangerConfirmModal";
 
-const MODE_LABEL: Record<ConversationSummary["mode"], string> = { chat: "Chat", work: "Work" };
+const MODE_LABEL: Record<ConversationSummary["mode"], string> = {
+  chat: "Chat",
+  work: "Work",
+  compare: "Comparaison",
+};
 
 export default function HistoryPanel() {
   const open = usePinLLMStore((s) => s.historyOpen);
   const setOpen = usePinLLMStore((s) => s.setHistoryOpen);
   const conversationId = usePinLLMStore((s) => s.conversationId);
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
+  const workspace = usePinLLMStore((s) => s.workspace);
+  const setWorkspace = usePinLLMStore((s) => s.setWorkspace);
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [workspaceMismatch, setWorkspaceMismatch] = useState<ConversationSummary | null>(null);
+  const [query, setQuery] = useState("");
 
   // Même forme que StatsPanel.tsx : le fetch vit directement dans l'effect
   // (IIFE async) plutôt que dans un `useCallback` séparé appelé depuis
@@ -63,10 +72,37 @@ export default function HistoryPanel() {
 
   async function handleOpen(id: string) {
     if (agentRunning || id === conversationId) return;
+    const summary = conversations.find((conversation) => conversation.id === id);
+    if (
+      summary?.mode === "work" &&
+      summary.workspaceRoot &&
+      workspace?.root &&
+      summary.workspaceRoot.toLowerCase() !== workspace.root.toLowerCase()
+    ) {
+      setWorkspaceMismatch(summary);
+      return;
+    }
     setBusyId(id);
     setError(null);
     try {
       await openConversation(id);
+      setOpen(false);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resolveWorkspaceMismatch(useOriginal: boolean) {
+    const summary = workspaceMismatch;
+    if (!summary) return;
+    setWorkspaceMismatch(null);
+    setBusyId(summary.id);
+    setError(null);
+    try {
+      if (useOriginal && summary.workspaceRoot) setWorkspace(await api.setWorkspace(summary.workspaceRoot));
+      await openConversation(summary.id);
       setOpen(false);
     } catch (e) {
       setError(errorMessage(e));
@@ -90,6 +126,14 @@ export default function HistoryPanel() {
   }
 
   const pendingDeleteTitle = conversations.find((c) => c.id === pendingDeleteId)?.title;
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredConversations = normalizedQuery
+    ? conversations.filter((conversation) =>
+        [conversation.title, conversation.provider, conversation.model, conversation.workspaceName]
+          .filter(Boolean)
+          .some((value) => value!.toLowerCase().includes(normalizedQuery))
+      )
+    : conversations;
 
   function handleNew() {
     startNewConversation();
@@ -107,6 +151,12 @@ export default function HistoryPanel() {
             <IconPlus width={14} height={14} />
             Nouvelle conversation
           </button>
+          <input
+            className="select-inline history-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Rechercher dans l'historique…"
+          />
 
           {loading && <div className="stats-empty">Chargement…</div>}
           {error && (
@@ -119,9 +169,12 @@ export default function HistoryPanel() {
             <div className="stats-empty">Aucune conversation sauvegardée pour l'instant.</div>
           )}
 
-          {!loading && conversations.length > 0 && (
+          {!loading && conversations.length > 0 && filteredConversations.length === 0 && (
+            <div className="stats-empty">Aucun résultat.</div>
+          )}
+          {!loading && filteredConversations.length > 0 && (
             <ul className="history-list">
-              {conversations.map((c) => (
+              {filteredConversations.map((c) => (
                 <li
                   key={c.id}
                   className={`history-row ${c.id === conversationId ? "active" : ""}`}
@@ -129,7 +182,7 @@ export default function HistoryPanel() {
                   aria-disabled={agentRunning}
                 >
                   <span className="history-mode-icon" title={MODE_LABEL[c.mode]}>
-                    {c.mode === "chat" ? (
+                    {c.mode === "chat" || c.mode === "compare" ? (
                       <IconChat width={14} height={14} />
                     ) : (
                       <IconWork width={14} height={14} />
@@ -178,6 +231,36 @@ export default function HistoryPanel() {
           onConfirm={() => void handleDelete(pendingDeleteId)}
           onCancel={() => setPendingDeleteId(null)}
         />
+      )}
+      {workspaceMismatch && (
+        <div className="modal-overlay" role="dialog" aria-modal="true">
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Workspace différent</h3>
+            </div>
+            <div className="modal-body">
+              <p>
+                Cette conversation appartient à{" "}
+                <strong>{workspaceMismatch.workspaceName ?? workspaceMismatch.workspaceRoot}</strong>, mais le
+                workspace actif est <strong>{workspace?.name ?? "inconnu"}</strong>.
+              </p>
+              <p className="field-hint">
+                Choisis explicitement le dossier sur lequel la conversation doit continuer.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-ghost" onClick={() => setWorkspaceMismatch(null)}>
+                Annuler
+              </button>
+              <button className="btn" onClick={() => void resolveWorkspaceMismatch(false)}>
+                Continuer ici
+              </button>
+              <button className="btn btn-primary" onClick={() => void resolveWorkspaceMismatch(true)}>
+                Ouvrir le dossier d'origine
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

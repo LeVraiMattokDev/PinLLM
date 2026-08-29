@@ -33,6 +33,8 @@ pub struct Conversation {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub messages: Vec<ChatMessage>,
@@ -51,6 +53,8 @@ pub struct ConversationSummary {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_root: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -64,6 +68,7 @@ impl From<&Conversation> for ConversationSummary {
             provider: c.provider.clone(),
             model: c.model.clone(),
             workspace_name: c.workspace_name.clone(),
+            workspace_root: c.workspace_root.clone(),
             created_at: c.created_at,
             updated_at: c.updated_at,
         }
@@ -203,6 +208,7 @@ pub struct SaveConversationInput {
     pub provider: String,
     pub model: String,
     pub workspace_name: Option<String>,
+    pub workspace_root: Option<String>,
     pub messages: Vec<ChatMessage>,
 }
 
@@ -227,6 +233,7 @@ pub fn save(app: &AppHandle, input: SaveConversationInput) -> AppResult<()> {
         provider: input.provider,
         model: input.model,
         workspace_name: input.workspace_name,
+        workspace_root: input.workspace_root,
         created_at,
         updated_at: now,
         messages: input.messages,
@@ -261,11 +268,14 @@ mod tests {
         ChatMessage {
             role,
             content: Some(content.to_string()),
+            attachments: Vec::new(),
+            source_label: None,
             tool_calls: Vec::new(),
             tool_call_id: None,
             tool_name: None,
             reasoning: None,
             is_error: None,
+            provenance: None,
         }
     }
 
@@ -282,6 +292,7 @@ mod tests {
             provider: "openai".to_string(),
             model: "gpt-5.6".to_string(),
             workspace_name: None,
+            workspace_root: None,
             created_at: now,
             updated_at: now,
             messages: vec![msg(crate::llm::types::Role::User, "salut")],
@@ -311,6 +322,7 @@ mod tests {
             provider: "anthropic".to_string(),
             model: "claude".to_string(),
             workspace_name: Some("PLLM".to_string()),
+            workspace_root: Some("C:/PLLM".to_string()),
             created_at: 1,
             updated_at: 2,
             messages: vec![msg(crate::llm::types::Role::User, "gros contenu".repeat(1000).as_str())],

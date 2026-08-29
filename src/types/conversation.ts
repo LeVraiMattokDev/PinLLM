@@ -10,6 +10,7 @@ export interface ConversationSummary {
   provider: string;
   model: string;
   workspaceName?: string;
+  workspaceRoot?: string;
   createdAt: number;
   updatedAt: number;
 }

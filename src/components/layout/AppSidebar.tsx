@@ -1,0 +1,86 @@
+import { usePinLLMStore } from "@/lib/store";
+import type { ProductArea } from "@/types";
+import { featuresForLicense, type ProductFeature } from "@/lib/features";
+import pinLlmLogo from "@/assets/pinllm-logo.png";
+
+const NAV: Array<{ id: ProductArea; label: string; hint: string; feature?: ProductFeature }> = [
+  { id: "chat", label: "Chat", hint: "Conversation universelle" },
+  { id: "pincode", label: "PinCode", hint: "Agent de developpement", feature: "pinCode" },
+  { id: "workspaces", label: "Workspaces", hint: "Projets et acces" },
+  { id: "contextVault", label: "Context Vault", hint: "Contexte permanent", feature: "advancedVault" },
+  { id: "skills", label: "Skills", hint: "Assistants portables", feature: "skills" },
+  { id: "integrations", label: "Integrations", hint: "MCP et outils", feature: "mcp" },
+  { id: "usage", label: "Usage", hint: "Budget et economies" },
+];
+
+export default function AppSidebar() {
+  const area = usePinLLMStore((state) => state.productArea);
+  const setArea = usePinLLMStore((state) => state.setProductArea);
+  const setMode = usePinLLMStore((state) => state.setMode);
+  const clearConversation = usePinLLMStore((state) => state.clearConversation);
+  const setHistoryOpen = usePinLLMStore((state) => state.setHistoryOpen);
+  const setSettingsOpen = usePinLLMStore((state) => state.setSettingsOpen);
+  const agentRunning = usePinLLMStore((state) => state.agentRunning);
+  const license = usePinLLMStore((state) => state.license);
+  const features = featuresForLicense(license);
+
+  function navigate(next: ProductArea) {
+    setArea(next);
+    if (next === "chat") setMode("chat");
+    if (next === "pincode") setMode("work");
+  }
+
+  return (
+    <aside className="app-sidebar" aria-label="Navigation principale">
+      <div className="sidebar-brand">
+        <img src={pinLlmLogo} alt="" aria-hidden="true" />
+        <div>
+          <strong>PinLLM</strong>
+          <span>AI workspace</span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        className="sidebar-new-chat"
+        disabled={agentRunning}
+        onClick={() => {
+          clearConversation();
+          navigate("chat");
+        }}
+      >
+        <span aria-hidden="true">+</span>
+        New Chat
+      </button>
+
+      <button type="button" className="sidebar-history" onClick={() => setHistoryOpen(true)}>
+        Chats
+      </button>
+
+      <nav className="sidebar-nav">
+        {NAV.map((item) => {
+          const locked = item.feature ? !features.has(item.feature) : false;
+          return (
+            <button
+              type="button"
+              key={item.id}
+              className={area === item.id ? "active" : ""}
+              onClick={() => !locked && navigate(item.id)}
+              disabled={locked}
+              title={locked ? "Disponible dans PinLLM Pro" : undefined}
+            >
+              <span>{item.label}</span>
+              <small>{locked ? "Pro" : item.hint}</small>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="sidebar-footer">
+        <button type="button" onClick={() => setArea("usage")}>Models</button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>Settings</button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>Account</button>
+      </div>
+    </aside>
+  );
+}

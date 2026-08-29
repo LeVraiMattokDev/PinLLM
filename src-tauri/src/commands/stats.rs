@@ -18,6 +18,16 @@ pub fn record_action_stat(
     usage::record_action(&app, &state.usage_lock, &kind, &status)
 }
 
+#[tauri::command]
+pub fn record_routing_outcome(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    baseline_cost_usd: f64,
+    actual_cost_usd: f64,
+) -> AppResult<()> {
+    usage::record_routing_outcome(&app, &state.usage_lock, baseline_cost_usd, actual_cost_usd)
+}
+
 /// `days` = fenêtre du graphique quotidien (ex. 14, 30) ; les totaux
 /// jour/mois/projection portent toujours sur le jour et le mois calendaires
 /// en cours, indépendamment de cette fenêtre.

@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
-import { IconLock, IconPin, IconSettings, IconWork } from "@/components/icons";
+import { IconLock, IconSettings, IconWork } from "@/components/icons";
+import pinLlmLogo from "@/assets/pinllm-logo.png";
 
 interface Slide {
   icon: ReactNode;
@@ -12,7 +13,7 @@ interface Slide {
 
 const SLIDES: Slide[] = [
   {
-    icon: <IconPin width={26} height={26} />,
+    icon: <img className="picker-logo" src={pinLlmLogo} alt="" aria-hidden="true" />,
     title: "Bienvenue dans PinLLM",
     body: (
       <>

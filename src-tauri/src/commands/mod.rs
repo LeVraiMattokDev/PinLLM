@@ -1,13 +1,20 @@
 pub mod chat;
 pub mod conversations_cmds;
+pub mod data_cmds;
 pub mod fs_tools;
+pub mod git_tools;
 pub mod license_cmds;
+pub mod memory_cmds;
+pub mod plugin_cmds;
+pub mod product_data_cmds;
 pub mod providers;
+pub mod routing_cmds;
 pub mod secrets;
 pub mod settings_cmds;
 pub mod shell_tools;
 pub mod soul_cmds;
 pub mod stats;
+pub mod task_cmds;
 pub mod workspace_cmds;
 
 use std::path::PathBuf;

@@ -4,6 +4,8 @@ export type LicenseState = "none" | "valid" | "invalid";
 
 export interface LicenseStatus {
   state: LicenseState;
+  /** Edition commerciale resolue par le service de licence quand disponible. */
+  edition?: "free" | "pro" | "team";
   /** Motif lisible quand `state === "invalid"` (ex. "Licence expirée"). */
   reason?: string;
   /** Unix seconds, dernière vérification en ligne réussie auprès de LicenseGate. */

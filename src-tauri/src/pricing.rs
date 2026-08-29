@@ -376,10 +376,16 @@ pub const PRICES: &[ModelPrice] = &[
 
 /// `None` si le modèle n'est pas répertorié — on ne devine jamais un prix.
 pub fn estimate_cost_usd(provider: &str, model: &str, input_tokens: u64, output_tokens: u64) -> Option<f64> {
-    let price = PRICES.iter().find(|p| p.provider == provider && model.starts_with(p.match_prefix))?;
+    let price = price_for_model(provider, model)?;
     let cost = (input_tokens as f64 / 1_000_000.0) * price.input_per_1m
         + (output_tokens as f64 / 1_000_000.0) * price.output_per_1m;
     Some(cost)
+}
+
+/// Retourne le tarif le plus specifique connu pour enrichir le registre de
+/// modeles. L'interface ne contient ainsi aucun nom ou prix de modele.
+pub fn price_for_model(provider: &str, model: &str) -> Option<&'static ModelPrice> {
+    PRICES.iter().find(|price| price.provider == provider && model.starts_with(price.match_prefix))
 }
 
 #[cfg(test)]

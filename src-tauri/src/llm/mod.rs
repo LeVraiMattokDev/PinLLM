@@ -1,4 +1,5 @@
 pub mod anthropic;
+pub mod codex_app_server;
 pub mod gemini;
 pub mod openai_compatible;
 pub mod providers;
@@ -7,8 +8,11 @@ pub mod types;
 use crate::commands::secrets::get_api_key_optional;
 use crate::error::{AppError, AppResult};
 use providers::{find, ProviderKind};
+use std::sync::Arc;
 
 pub use types::{ChatMessage, ChatResponse, ModelInfo, ToolSpec};
+pub type StreamCallback = Arc<dyn Fn(String) + Send + Sync>;
+pub(crate) const MAX_PROVIDER_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Lit le corps de la réponse en texte d'abord, puis tente de le parser en
 /// JSON — plutôt que `resp.json()` directement, qui ferait échouer tout
@@ -21,8 +25,15 @@ pub use types::{ChatMessage, ChatResponse, ModelInfo, ToolSpec};
 /// "champ manquant" plutôt que sur un nouveau cas à traiter. Le texte brut
 /// est renvoyé en plus, pour un message d'erreur utile quand le JSON
 /// attendu (`error.message`) est absent.
-pub(crate) async fn read_json_body(resp: reqwest::Response) -> AppResult<(serde_json::Value, String)> {
-    let text = resp.text().await?;
+pub(crate) async fn read_json_body(mut resp: reqwest::Response) -> AppResult<(serde_json::Value, String)> {
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > MAX_PROVIDER_RESPONSE_BYTES {
+            return Err(AppError::ProviderResponse("reponse provider trop volumineuse".to_string()));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8_lossy(&body).to_string();
     let value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     Ok((value, text))
 }
@@ -75,6 +86,15 @@ pub async fn dispatch(
     }
 
     match def.kind {
+        ProviderKind::Codex => {
+            if !tools.is_empty() {
+                return Err(AppError::Validation(
+                    "L'abonnement Codex local est disponible dans Chat et Comparer. Le mode Work exige encore un fournisseur API afin de conserver les outils, le journal et les confirmations PinLLM."
+                        .to_string(),
+                ));
+            }
+            codex_app_server::chat_completion(model, messages, None).await
+        }
         ProviderKind::OpenAiCompatible => {
             openai_compatible::chat_completion(
                 client,
@@ -94,6 +114,53 @@ pub async fn dispatch(
         ProviderKind::Gemini => {
             let key = api_key.ok_or_else(|| AppError::MissingApiKey(provider.to_string()))?;
             gemini::chat_completion(client, base_url, &key, model, messages, tools, temperature).await
+        }
+    }
+}
+
+pub async fn dispatch_stream(
+    client: &reqwest::Client,
+    provider: &str,
+    base_url: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    temperature: Option<f32>,
+    on_delta: StreamCallback,
+) -> AppResult<ChatResponse> {
+    let def = find(provider)?;
+    if base_url.trim().is_empty() {
+        return Err(AppError::Validation(format!(
+            "aucune URL configurée pour le fournisseur '{}'",
+            def.name
+        )));
+    }
+    let api_key = get_api_key_optional(provider)?;
+    if def.api_key_required && api_key.is_none() {
+        return Err(AppError::MissingApiKey(provider.to_string()));
+    }
+    match def.kind {
+        ProviderKind::Codex => codex_app_server::chat_completion(model, messages, Some(on_delta)).await,
+        ProviderKind::OpenAiCompatible => {
+            openai_compatible::chat_completion_stream(
+                client,
+                base_url,
+                api_key.as_deref(),
+                model,
+                messages,
+                temperature,
+                on_delta,
+            )
+            .await
+        }
+        ProviderKind::Anthropic => {
+            let key = api_key.ok_or_else(|| AppError::MissingApiKey(provider.to_string()))?;
+            anthropic::chat_completion_stream(client, base_url, &key, model, messages, temperature, on_delta)
+                .await
+        }
+        ProviderKind::Gemini => {
+            let key = api_key.ok_or_else(|| AppError::MissingApiKey(provider.to_string()))?;
+            gemini::chat_completion_stream(client, base_url, &key, model, messages, temperature, on_delta)
+                .await
         }
     }
 }
@@ -118,6 +185,7 @@ pub async fn list_models(
     }
 
     match def.kind {
+        ProviderKind::Codex => codex_app_server::list_models().await,
         ProviderKind::OpenAiCompatible => {
             openai_compatible::list_models(client, base_url, api_key.as_deref()).await
         }

@@ -29,6 +29,13 @@ pub struct ActionCounts {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RoutingUsage {
+    pub requests: u64,
+    pub baseline_cost_usd: f64,
+    pub actual_cost_usd: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DayBucket {
     /// Clé "provider:model".
     #[serde(default)]
@@ -36,6 +43,8 @@ pub struct DayBucket {
     /// Clé = nature de l'action (read_file, create_file, edit_file, execute_command, list_dir).
     #[serde(default)]
     pub actions: BTreeMap<String, ActionCounts>,
+    #[serde(default)]
+    pub routing: RoutingUsage,
 }
 
 /// Clé "YYYY-MM-DD" (UTC) -> bucket du jour.
@@ -145,6 +154,28 @@ pub fn record_action(
     save(app, &log)
 }
 
+pub fn record_routing_outcome(
+    app: &AppHandle,
+    usage_lock: &std::sync::Mutex<()>,
+    baseline_cost_usd: f64,
+    actual_cost_usd: f64,
+) -> AppResult<()> {
+    if !baseline_cost_usd.is_finite()
+        || !actual_cost_usd.is_finite()
+        || baseline_cost_usd < 0.0
+        || actual_cost_usd < 0.0
+    {
+        return Err(AppError::Validation("cout de routing invalide".to_string()));
+    }
+    let _guard = usage_lock.lock().unwrap_or_else(|error| error.into_inner());
+    let mut log = load(app)?;
+    let routing = &mut log.entry(today_key()).or_default().routing;
+    routing.requests += 1;
+    routing.baseline_cost_usd += baseline_cost_usd;
+    routing.actual_cost_usd += actual_cost_usd;
+    save(app, &log)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenPair {
@@ -195,6 +226,11 @@ pub struct UsageStats {
     pub daily: Vec<DayStat>,
     pub action_counts: BTreeMap<String, ActionCounts>,
     pub has_unpriced_models: bool,
+    pub routed_requests_month: u64,
+    pub estimated_without_tok_router_usd: f64,
+    pub actual_with_tok_router_usd: f64,
+    pub saved_by_tok_router_usd: f64,
+    pub saved_by_tok_router_pct: f64,
 }
 
 fn model_cost(provider_model: &str, usage: &ModelUsage) -> Option<f64> {
@@ -216,6 +252,9 @@ pub fn compute_stats(log: &UsageLog, daily_window: i64) -> UsageStats {
     let mut action_counts: BTreeMap<String, ActionCounts> = BTreeMap::new();
     let mut has_unpriced = false;
     let mut days_with_data_this_month = 0u8;
+    let mut routed_requests_month = 0u64;
+    let mut routing_baseline_cost = 0.0;
+    let mut routing_actual_cost = 0.0;
 
     for (date, bucket) in log.iter() {
         let in_month = date.starts_with(&current_month_prefix);
@@ -223,6 +262,9 @@ pub fn compute_stats(log: &UsageLog, daily_window: i64) -> UsageStats {
             continue;
         }
         days_with_data_this_month += 1;
+        routed_requests_month += bucket.routing.requests;
+        routing_baseline_cost += bucket.routing.baseline_cost_usd;
+        routing_actual_cost += bucket.routing.actual_cost_usd;
 
         for (provider_model, usage) in &bucket.models {
             let cost = model_cost(provider_model, usage);
@@ -294,6 +336,13 @@ pub fn compute_stats(log: &UsageLog, daily_window: i64) -> UsageStats {
     let mut by_model: Vec<ModelStat> = by_model.into_values().collect();
     by_model.sort_by_key(|m| std::cmp::Reverse(m.input_tokens));
 
+    let saved_by_tok_router_usd = (routing_baseline_cost - routing_actual_cost).max(0.0);
+    let saved_by_tok_router_pct = if routing_baseline_cost > 0.0 {
+        saved_by_tok_router_usd / routing_baseline_cost * 100.0
+    } else {
+        0.0
+    };
+
     UsageStats {
         today: today_tokens,
         today_cost_usd: today_cost,
@@ -305,5 +354,10 @@ pub fn compute_stats(log: &UsageLog, daily_window: i64) -> UsageStats {
         daily,
         action_counts,
         has_unpriced_models: has_unpriced,
+        routed_requests_month,
+        estimated_without_tok_router_usd: routing_baseline_cost,
+        actual_with_tok_router_usd: routing_actual_cost,
+        saved_by_tok_router_usd,
+        saved_by_tok_router_pct,
     }
 }
