@@ -4,6 +4,15 @@
 
 export type Role = "system" | "user" | "assistant" | "tool";
 
+export interface Attachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Contenu base64 sans prefixe data:. */
+  data: string;
+  size: number;
+}
+
 export interface ToolCall {
   id: string;
   name: string;
@@ -21,6 +30,9 @@ export interface ToolCall {
 export interface ChatMessage {
   role: Role;
   content?: string;
+  attachments?: Attachment[];
+  /** Etiquette d'origine pour les comparaisons et le routing. */
+  sourceLabel?: string;
   toolCalls?: ToolCall[];
   /** Requis quand role === "tool". */
   toolCallId?: string;
@@ -43,6 +55,22 @@ export interface ChatMessage {
    * conversation normale.
    */
   isError?: boolean;
+  /** Provenance provider/model et metriques de routing de cette reponse. */
+  provenance?: MessageProvenance;
+}
+
+export interface MessageProvenance {
+  provider: string;
+  model: string;
+  routed: boolean;
+  routingProfile?: string;
+  reasons?: string[];
+  estimatedCostUsd?: number;
+  actualCostUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  confidence?: number;
+  alternatives?: string[];
 }
 
 export interface ToolSpec {
@@ -76,13 +104,27 @@ export interface ChatResponse {
 export interface ModelInfo {
   id: string;
   label: string;
+  provider?: string;
+  inputCostPer1m?: number;
+  outputCostPer1m?: number;
+  contextWindow?: number;
+  supportsVision?: boolean;
+  supportsTools?: boolean;
+  supportsReasoning?: boolean;
+  supportsStructuredOutput?: boolean;
+  supportsImages?: boolean;
+  supportsAudio?: boolean;
+  qualityScore?: number;
+  speedScore?: number;
+  isLocal?: boolean;
+  status?: "available" | "unavailable" | "deprecated" | string;
 }
 
 // Miroir de src-tauri/src/llm/providers.rs — le registre lui-même (quels
 // providers existent, avec quelle URL/authentification) vit uniquement côté
 // Rust ; le frontend le récupère via `list_providers` plutôt que de le
 // dupliquer ici (une seule source de vérité, voir commands/providers.rs).
-export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini";
+export type ProviderKind = "openAiCompatible" | "anthropic" | "gemini" | "codex";
 
 export interface ProviderInfo {
   id: string;

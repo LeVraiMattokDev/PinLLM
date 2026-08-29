@@ -16,7 +16,7 @@ const STATUS_LABEL: Record<ActionLogEntry["status"], string> = {
 };
 
 /** Seules create_file/edit_file sont annulables — une commande shell ne l'est jamais (voir HistoryAction côté Rust). */
-const UNDOABLE_KINDS = new Set(["create_file", "edit_file"]);
+const UNDOABLE_KINDS = new Set(["create_file", "edit_file", "apply_patch", "move_path", "delete_path"]);
 
 export default function ActionLogEntryView({ entry }: { entry: ActionLogEntry }) {
   const updateActionLogEntry = usePinLLMStore((s) => s.updateActionLogEntry);

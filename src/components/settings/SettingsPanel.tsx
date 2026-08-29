@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 
 import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
@@ -10,9 +10,22 @@ import PersonalityTab from "./PersonalityTab";
 import BudgetTab from "./BudgetTab";
 import LicenseTab from "./LicenseTab";
 import PrivacyTab from "./PrivacyTab";
+import MemoryTab from "./MemoryTab";
+import PluginsTab from "./PluginsTab";
+import TasksTab from "./TasksTab";
 import DangerConfirmModal from "./DangerConfirmModal";
 
-type TabId = "general" | "providers" | "agent" | "personality" | "budget" | "license" | "privacy";
+type TabId =
+  | "general"
+  | "providers"
+  | "agent"
+  | "memory"
+  | "plugins"
+  | "tasks"
+  | "personality"
+  | "budget"
+  | "license"
+  | "privacy";
 
 /** Champs ambiants (écrits par TitleBar.tsx, jamais par un onglet) — voir leur usage plus bas. */
 function withoutAmbientFields(s: AppSettings): Omit<AppSettings, "lastProvider" | "lastModel"> {
@@ -26,6 +39,9 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "general", label: "Général" },
   { id: "providers", label: "Fournisseurs" },
   { id: "agent", label: "Agent" },
+  { id: "memory", label: "Mémoire" },
+  { id: "plugins", label: "Plugins" },
+  { id: "tasks", label: "Tâches" },
   { id: "personality", label: "Personnalité" },
   { id: "budget", label: "Statistiques & budget" },
   { id: "license", label: "Licence" },
@@ -124,7 +140,10 @@ export default function SettingsPanel() {
           <h3>Paramètres</h3>
         </div>
         <div className="settings-body">
-          <div className="settings-nav">
+          <div
+            className="settings-nav"
+            style={{ "--tab-index": TABS.findIndex((item) => item.id === tab) } as CSSProperties}
+          >
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -146,6 +165,9 @@ export default function SettingsPanel() {
               <ProvidersTab />
             </div>
             {tab === "agent" && <AgentTab settings={draft} onChange={patchDraft} />}
+            {tab === "memory" && <MemoryTab />}
+            {tab === "plugins" && <PluginsTab />}
+            {tab === "tasks" && <TasksTab />}
             <div style={{ display: tab === "personality" ? "block" : "none" }}>
               <PersonalityTab onDirtyChange={setPersonalityDirty} />
             </div>

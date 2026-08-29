@@ -120,8 +120,15 @@ pub async fn verify_online(client: &reqwest::Client, license_key: &str) -> AppRe
         "{LICENSEGATE_BASE_URL}/license/{LICENSEGATE_USER_ID}/{encoded_key}/verify?challenge={challenge}"
     );
 
-    let resp = client.get(url).timeout(REQUEST_TIMEOUT).send().await?;
-    let body: serde_json::Value = resp.json().await?;
+    let resp = client
+        .get(url)
+        .timeout(REQUEST_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| AppError::ProviderResponse("service de licence inaccessible".to_string()))?;
+    let (body, _) = crate::llm::read_json_body(resp)
+        .await
+        .map_err(|_| AppError::ProviderResponse("reponse du service de licence invalide".to_string()))?;
 
     // `valid` par défaut à `false` si absent/mal formé — on refuse plutôt
     // qu'on ne fait confiance en cas de réponse inattendue du serveur.

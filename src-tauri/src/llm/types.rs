@@ -11,6 +11,16 @@ pub enum Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub data: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
@@ -41,6 +51,10 @@ pub struct ChatMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCall>,
     /// Requis quand `role == Tool` : id du tool_call auquel ce résultat répond.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +82,35 @@ pub struct ChatMessage {
     /// vraiment dit — voir le filtre dans chaque `build_*` des clients LLM).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
+    /// Provenance persistante affichee sous la reponse. Elle est purement
+    /// informative et n'est jamais injectee dans les requetes provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<MessageProvenance>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageProvenance {
+    pub provider: String,
+    pub model: String,
+    #[serde(default)]
+    pub routed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +133,61 @@ pub struct Usage {
 pub struct ModelInfo {
     pub id: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_cost_per_1m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_cost_per_1m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(default)]
+    pub supports_vision: bool,
+    #[serde(default)]
+    pub supports_tools: bool,
+    #[serde(default)]
+    pub supports_reasoning: bool,
+    #[serde(default)]
+    pub supports_structured_output: bool,
+    #[serde(default)]
+    pub supports_images: bool,
+    #[serde(default)]
+    pub supports_audio: bool,
+    #[serde(default)]
+    pub quality_score: u8,
+    #[serde(default)]
+    pub speed_score: u8,
+    #[serde(default)]
+    pub is_local: bool,
+    #[serde(default = "default_model_status")]
+    pub status: String,
+}
+
+fn default_model_status() -> String {
+    "available".to_string()
+}
+
+impl ModelInfo {
+    pub fn basic(id: String, label: String) -> Self {
+        Self {
+            id,
+            label,
+            provider: String::new(),
+            input_cost_per_1m: None,
+            output_cost_per_1m: None,
+            context_window: None,
+            supports_vision: false,
+            supports_tools: false,
+            supports_reasoning: false,
+            supports_structured_output: false,
+            supports_images: false,
+            supports_audio: false,
+            quality_score: 0,
+            speed_score: 0,
+            is_local: false,
+            status: default_model_status(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// État partagé de l'application, injecté dans chaque commande via `State<AppState>`.
 pub struct AppState {
@@ -28,6 +30,8 @@ pub struct AppState {
     /// journal est relu à chaque fois depuis le disque), juste l'exclusion
     /// mutuelle de la séquence lire-modifier-écrire elle-même.
     pub usage_lock: Mutex<()>,
+    pub chat_cancellations: Mutex<HashMap<String, CancellationToken>>,
+    pub task_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -43,11 +47,17 @@ impl AppState {
             http_client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(180))
                 .connect_timeout(Duration::from_secs(15))
+                // Les endpoints provider ne doivent pas pouvoir rediriger
+                // silencieusement une requete authentifiee vers un autre
+                // hote. Une redirection est traitee comme une erreur.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("impossible de construire le client HTTP"),
             id_counter: AtomicU64::new(0),
             license: Mutex::new(false),
             usage_lock: Mutex::new(()),
+            chat_cancellations: Mutex::new(HashMap::new()),
+            task_lock: Mutex::new(()),
         }
     }
 

@@ -8,11 +8,21 @@ import type {
   DirEntryInfo,
   FileContent,
   HistoryEntry,
+  GitResult,
   LicenseStatus,
   ModelInfo,
+  ProductData,
   ProviderInfo,
+  PluginExecutionResult,
+  PluginToolInfo,
   ProviderKeyStatus,
+  PathActionResult,
+  SearchMatch,
   Soul,
+  RoutingDecision,
+  RoutingRequest,
+  ScheduledTask,
+  TextEdit,
   ToolSpec,
   UsageStats,
   WorkspaceInfo,
@@ -33,14 +43,22 @@ export interface PinLLMApi {
   getLastWorkspacePath(): Promise<string | null>;
 
   readFile(path: string): Promise<FileContent>;
+  readFileRange(path: string, startLine: number, endLine: number): Promise<FileContent>;
+  searchText(query: string, path?: string, maxResults?: number): Promise<SearchMatch[]>;
   listDir(path?: string): Promise<DirEntryInfo[]>;
   createFile(path: string, content: string): Promise<WriteResult>;
   editFile(path: string, search: string, replace: string, replaceAll?: boolean): Promise<WriteResult>;
+  applyPatchFile(path: string, edits: TextEdit[]): Promise<WriteResult>;
+  movePath(from: string, to: string): Promise<PathActionResult>;
+  deletePath(path: string): Promise<PathActionResult>;
 
   getHistory(): Promise<HistoryEntry[]>;
   undoAction(id: string): Promise<void>;
 
   executeCommand(command: string): Promise<CommandResult>;
+  gitStatus(): Promise<GitResult>;
+  gitDiff(staged?: boolean): Promise<GitResult>;
+  gitCommit(message: string): Promise<GitResult>;
 
   saveApiKey(provider: string, key: string): Promise<void>;
   deleteApiKey(provider: string): Promise<void>;
@@ -49,6 +67,8 @@ export interface PinLLMApi {
   listProviders(): Promise<ProviderInfo[]>;
   setProviderBaseUrl(provider: string, baseUrl: string): Promise<ProviderInfo>;
   listModels(provider: string): Promise<ModelInfo[]>;
+  listAvailableModels(): Promise<ModelInfo[]>;
+  routeModel(request: RoutingRequest): Promise<RoutingDecision>;
   connectProviderOAuth(provider: string): Promise<void>;
   /** Ouvre le navigateur système sur la doc ou la page d'inscription du fournisseur (URL résolue côté Rust). */
   openProviderLink(provider: string, link: "docs" | "signup"): Promise<void>;
@@ -58,10 +78,21 @@ export interface PinLLMApi {
     model: string,
     messages: ChatMessage[],
     tools: ToolSpec[],
-    temperature?: number
+    temperature?: number,
+    requestId?: string
+  ): Promise<ChatResponse>;
+  cancelChatCompletion(requestId: string): Promise<void>;
+  chatCompletionStream(
+    provider: string,
+    model: string,
+    messages: ChatMessage[],
+    temperature: number | undefined,
+    requestId: string,
+    onDelta: (delta: string) => void
   ): Promise<ChatResponse>;
 
   recordActionStat(kind: string, status: string): Promise<void>;
+  recordRoutingOutcome(baselineCostUsd: number, actualCostUsd: number): Promise<void>;
   getUsageStats(days: number): Promise<UsageStats>;
   resetUsageStats(): Promise<void>;
 
@@ -81,4 +112,19 @@ export interface PinLLMApi {
 
   getSoul(): Promise<Soul>;
   saveSoul(chat: string, work: string): Promise<void>;
+
+  exportUserData(): Promise<string>;
+  importUserData(payload: string): Promise<void>;
+  clearUserData(): Promise<void>;
+  getMemory(): Promise<string>;
+  saveMemory(content: string): Promise<void>;
+  getProductData(): Promise<ProductData>;
+  saveProductData(data: ProductData): Promise<void>;
+  listPluginTools(): Promise<PluginToolInfo[]>;
+  executePluginTool(name: string, args: Record<string, unknown>): Promise<PluginExecutionResult>;
+  openPluginsDirectory(): Promise<void>;
+  listTasks(): Promise<ScheduledTask[]>;
+  saveTask(task: ScheduledTask): Promise<void>;
+  deleteTask(id: string): Promise<void>;
+  runTaskNow(id: string): Promise<string>;
 }

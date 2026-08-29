@@ -79,6 +79,7 @@ export async function persistCurrentConversation(): Promise<void> {
     provider: store.provider,
     model: store.model,
     workspaceName: store.workspace?.name,
+    workspaceRoot: store.workspace?.root,
     // Renseignés pour satisfaire le type `Conversation` ; ignorés par
     // `save_conversation`, qui les réassigne toujours côté serveur.
     createdAt: 0,

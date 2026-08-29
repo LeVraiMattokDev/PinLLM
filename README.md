@@ -1,27 +1,449 @@
 # PinLLM
 
+> **Statut : bêta privée.** Cette version est réservée aux testeurs autorisés. Les fonctionnalités, formats de données et comportements peuvent encore évoluer avant une publication publique.
+
 Agent IA de bureau, multi-LLM (BYOK), qui travaille directement sur ton ordinateur dans un dossier que tu choisis — lecture/écriture de fichiers, exécution de commandes — avec sandboxing et confirmation utilisateur obligatoires pour toute action destructive.
+
+## Guide utilisateur
+
+PinLLM réunit plusieurs fournisseurs d'IA dans une application de bureau. Tu conserves le choix du modèle, de la clé API et du dossier de travail. Les opérations sur les fichiers passent par le backend local Rust et restent limitées au dossier sélectionné.
+
+### Installation rapide
+
+Pour utiliser une version distribuée de PinLLM :
+
+1. Télécharge l'installateur Windows fourni avec la release.
+2. Lance l'installation puis ouvre PinLLM depuis le menu Démarrer.
+3. Active l'application avec ta clé de licence si l'écran d'activation apparaît.
+4. Choisis un dossier de travail.
+5. Configure au moins un fournisseur LLM dans `Paramètres > Fournisseurs`.
+
+Pour lancer le projet depuis les sources :
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+Les prérequis de développement sont Node.js avec npm, Rust avec Cargo, WebView2 et les outils de compilation C++ de Visual Studio sous Windows.
+
+### Premier lancement
+
+#### 1. Choisir un dossier de travail
+
+Clique sur le bouton de sélection du dossier puis choisis un répertoire contenant le projet ou les documents sur lesquels tu veux travailler.
+
+PinLLM ne donne pas automatiquement accès à tout le disque. Les outils de fichiers restent limités au dossier actif. Le dossier peut être changé depuis la barre supérieure avec le bouton `Changer`.
+
+#### 2. Ajouter un fournisseur d'IA
+
+Ouvre `Paramètres > Fournisseurs`, puis choisis le fournisseur souhaité.
+
+1. Crée une clé API sur le site du fournisseur.
+2. Colle la clé dans le champ correspondant.
+3. Clique sur `Enregistrer` à côté de la clé.
+4. Ferme les paramètres.
+5. Sélectionne le fournisseur et le modèle dans la barre supérieure.
+
+Les clés API sont stockées dans le trousseau sécurisé du système. Elles ne sont pas enregistrées dans le dossier de travail ni dans le dépôt Git.
+
+#### 3. Choisir un mode
+
+PinLLM propose trois modes dans la barre supérieure :
+
+- `Chat` répond sans modifier les fichiers.
+- `Work` permet à l'agent de lire les fichiers et de proposer des actions dans le dossier actif.
+- `Comparer` envoie la même demande au modèle actif et aux modèles configurés pour la comparaison.
+
+Le mode utilisé au démarrage se règle dans `Paramètres > Général > Mode par défaut`.
+
+### Tutoriel : poser une première question
+
+1. Sélectionne le mode `Chat`.
+2. Choisis un fournisseur configuré.
+3. Choisis un modèle dans la liste.
+4. Écris ta question dans la zone située en bas de la fenêtre.
+5. Clique sur `Envoyer`.
+
+Exemple :
+
+```text
+Explique la structure de ce projet en cinq points et indique les fichiers les plus importants.
+```
+
+Le mode Chat est adapté aux explications, au brainstorming et aux questions qui ne nécessitent aucune action sur les fichiers.
+
+### Tutoriel : travailler sur un projet
+
+1. Choisis le dossier du projet.
+2. Passe en mode `Work`.
+3. Décris précisément le résultat attendu.
+4. Consulte le journal d'actions à droite.
+5. Vérifie les confirmations avant d'autoriser une écriture ou une commande.
+
+Exemple :
+
+```text
+Analyse la gestion des erreurs de l'application. Propose un correctif minimal et demande ma confirmation avant de modifier un fichier.
+```
+
+Le journal affiche les lectures, écritures et commandes effectuées par l'agent. Les opérations récupérables sur les fichiers peuvent être annulées depuis l'historique d'actions. Une commande shell n'est pas annulable automatiquement.
+
+### Tutoriel : comparer plusieurs modèles
+
+1. Ouvre `Paramètres > Agent`.
+2. Ajoute les modèles que tu veux utiliser pour la comparaison.
+3. Enregistre les paramètres.
+4. Sélectionne le mode `Comparer`.
+5. Envoie une question commune.
+
+Exemple :
+
+```text
+Compare trois architectures possibles pour ajouter un système de recherche sémantique local.
+```
+
+Ce mode est utile pour confronter des propositions, repérer un consensus ou choisir le modèle le plus adapté à une tâche.
+
+### Tutoriel : utiliser des pièces jointes
+
+Le bouton `Joindre` accepte les formats pris en charge par le fournisseur actif, notamment les images, les documents PDF et les fichiers texte.
+
+1. Clique sur `Joindre`.
+2. Sélectionne un ou plusieurs fichiers.
+3. Vérifie les pièces jointes affichées au-dessus du message.
+4. Ajoute une consigne claire.
+5. Envoie le message.
+
+Exemple :
+
+```text
+Résume ce document et extrais les décisions, les responsables et les échéances.
+```
+
+La prise en charge exacte dépend du modèle choisi. Un modèle sans capacité vision ne pourra pas analyser directement une image.
+
+### Tutoriel : utiliser Ollama en local
+
+Ollama permet d'utiliser un modèle local sans envoyer les requêtes à un fournisseur cloud.
+
+1. Installe et lance Ollama.
+2. Télécharge un modèle compatible dans Ollama.
+3. Ouvre `Paramètres > Fournisseurs`.
+4. Configure l'URL locale d'Ollama si elle diffère de la valeur proposée.
+5. Sélectionne `Ollama (local)` dans la barre supérieure.
+6. Choisis le modèle détecté ou saisis son identifiant manuellement.
+
+Si aucun modèle n'apparaît, vérifie qu'Ollama tourne et que son API locale est accessible.
+
+### Mémoire et personnalité
+
+La mémoire persistante contient les informations que l'agent doit conserver entre les conversations. Utilise-la pour les préférences durables, pas pour des secrets.
+
+Exemples adaptés à la mémoire :
+
+- La langue de réponse préférée.
+- Les conventions du projet.
+- Le niveau de détail souhaité.
+- Les outils ou bibliothèques habituellement utilisés.
+
+L'onglet `Personnalité` permet d'ajuster les instructions générales de l'agent. Les changements de personnalité et de mémoire doivent rester explicites et peuvent être revus dans les paramètres.
+
+### Tutoriel : créer un plugin
+
+PinLLM charge les plugins depuis son dossier de données. Pour ouvrir le bon emplacement, va dans `Paramètres > Plugins` puis clique sur le bouton qui ouvre le dossier des plugins.
+
+Chaque plugin possède son propre dossier et un fichier obligatoire nommé `plugin.toml` :
+
+```text
+plugins/
+└── git-helper/
+    └── plugin.toml
+```
+
+Après avoir ajouté ou modifié un plugin, redémarre PinLLM pour recharger la liste des outils.
+
+#### Créer un plugin manifeste
+
+Un plugin manifeste ne contient pas de code chargé dans PinLLM. Il décrit des commandes et la liste exacte des exécutables autorisés. C'est le format recommandé pour commencer.
+
+Crée `git-helper/plugin.toml` avec le contenu suivant :
+
+```toml
+[plugin]
+id = "git-helper"
+name = "Git Helper"
+version = "0.1.0"
+kind = "manifest"
+
+[permissions]
+shell = ["git"]
+network = []
+
+[[tools]]
+name = "status"
+description = "Affiche un résumé de l'état Git du dossier courant"
+command = ["git", "status", "--short"]
+confirm = false
+parameters = { type = "object", properties = {} }
+
+[[tools]]
+name = "recent_commits"
+description = "Affiche les derniers commits Git"
+command = ["git", "log", "-n", "{count}", "--oneline"]
+confirm = false
+parameters = { type = "object", properties = { count = { type = "integer", description = "Nombre de commits à afficher", minimum = 1, maximum = 50 } }, required = ["count"] }
+```
+
+Ce plugin expose deux outils au modèle :
+
+```text
+plugin__git-helper__status
+plugin__git-helper__recent_commits
+```
+
+Le préfixe `plugin__` permet de distinguer les outils externes des outils intégrés. Les identifiants acceptent uniquement les lettres ASCII, les chiffres, les tirets et les underscores, avec une longueur maximale de 80 caractères.
+
+#### Comprendre les champs du manifeste
+
+`plugin.id` est l'identifiant technique stable du plugin.
+
+`plugin.name` est le nom affiché dans l'interface.
+
+`plugin.version` documente la version du plugin.
+
+`plugin.kind` vaut `manifest` pour un plugin de commandes ou `wasm` pour un module WASI.
+
+`permissions.shell` contient la liste exacte des exécutables autorisés. Une commande dont le premier élément n'apparaît pas dans cette liste est refusée.
+
+`tools.name` est le nom technique de l'outil.
+
+`tools.description` explique au modèle quand utiliser l'outil.
+
+`tools.command` est un tableau contenant l'exécutable puis chaque argument séparément. PinLLM ne construit pas une chaîne de shell.
+
+`tools.confirm` contrôle la demande de confirmation. La valeur par défaut est `true`. Utilise `false` uniquement pour une opération réellement en lecture seule.
+
+`tools.parameters` est un schéma JSON qui décrit les arguments. Les valeurs sont insérées dans les emplacements comme `{count}`. Un paramètre manquant provoque une erreur au lieu d'exécuter une commande incomplète.
+
+#### Ajouter un outil avec un paramètre
+
+Voici un outil qui recherche un texte avec `rg` :
+
+```toml
+[plugin]
+id = "project-search"
+name = "Project Search"
+version = "0.1.0"
+kind = "manifest"
+
+[permissions]
+shell = ["rg"]
+
+[[tools]]
+name = "search"
+description = "Recherche un texte dans le projet"
+command = ["rg", "--line-number", "--", "{query}", "."]
+confirm = false
+parameters = { type = "object", properties = { query = { type = "string", description = "Texte à rechercher" } }, required = ["query"] }
+```
+
+Le séparateur `--` évite qu'une recherche commençant par un tiret soit interprétée comme une option de `rg`.
+
+#### Tester un plugin manifeste
+
+1. Vérifie que l'exécutable autorisé fonctionne dans ton terminal.
+2. Place le dossier du plugin dans le dossier ouvert par `Paramètres > Plugins`.
+3. Redémarre PinLLM.
+4. Retourne dans `Paramètres > Plugins` et vérifie que les outils apparaissent.
+5. Choisis le mode `Work`.
+6. Demande explicitement à l'agent d'utiliser le nouvel outil.
+7. Consulte le journal d'actions et la sortie standard de la commande.
+
+Exemple de demande :
+
+```text
+Utilise l'outil Git Helper pour afficher les cinq derniers commits et résume les changements récents.
+```
+
+#### Créer un plugin WASI
+
+Un plugin WASI convient lorsqu'une simple commande ne suffit pas et qu'il faut analyser ou transformer des données avec une logique dédiée.
+
+Structure du dossier :
+
+```text
+plugins/
+└── text-tools/
+    ├── plugin.toml
+    └── text_tools.wasm
+```
+
+Exemple de manifeste :
+
+```toml
+[plugin]
+id = "text-tools"
+name = "Text Tools"
+version = "0.1.0"
+kind = "wasm"
+entry = "text_tools.wasm"
+
+[permissions]
+shell = []
+network = []
+
+[[tools]]
+name = "word_count"
+description = "Compte les mots dans un texte"
+confirm = false
+parameters = { type = "object", properties = { text = { type = "string", description = "Texte à analyser" } }, required = ["text"] }
+```
+
+Le module reçoit deux arguments de ligne de commande :
+
+```text
+word_count
+{"text":"Texte à analyser"}
+```
+
+Le premier argument est le nom de l'outil. Le second est un objet JSON contenant les paramètres. Le module doit écrire son résultat sur la sortie standard et ses erreurs sur la sortie d'erreur.
+
+Le runtime `wasmtime` doit être installé et accessible dans le `PATH`. PinLLM lance le module avec une commande équivalente à :
+
+```powershell
+wasmtime text_tools.wasm word_count '{"text":"Texte à analyser"}'
+```
+
+#### Règles de sécurité pour les plugins
+
+- Installe uniquement des plugins dont tu as lu le manifeste et dont tu connais la provenance.
+- Garde `confirm = true` pour toute écriture, suppression, publication ou action distante.
+- N'autorise que les exécutables strictement nécessaires dans `permissions.shell`.
+- Ne place jamais de clé API ou de mot de passe dans `plugin.toml`.
+- Évite les commandes génériques comme `powershell`, `cmd`, `bash` ou `sh`, car elles permettraient au plugin d'exécuter presque n'importe quelle instruction.
+- Vérifie les sorties et les effets du plugin dans un dossier de test avant de l'utiliser sur un projet important.
+
+La permission `network` est réservée aux capacités réseau du système de plugins. La déclarer ne donne pas automatiquement un accès HTTP à un plugin manifeste dans la version actuelle.
+
+### Historique, statistiques et budget
+
+Le bouton `Historique` permet de rouvrir ou supprimer les conversations enregistrées.
+
+Le bouton `Stats` affiche notamment :
+
+- Les tokens consommés aujourd'hui et pendant le mois.
+- Une estimation du coût.
+- Le détail par modèle.
+- Les actions effectuées par l'agent.
+
+Les prix affichés sont des estimations. La facture du fournisseur reste la source de vérité.
+
+### Sécurité et confidentialité
+
+Avant d'autoriser une action en mode Work, vérifie toujours :
+
+- Le fichier ou le dossier ciblé.
+- Le contenu de la modification.
+- La commande exacte qui sera exécutée.
+- Les conséquences d'une suppression ou d'un déplacement.
+
+Ne colle jamais une clé API dans un message ou un fichier du projet. Utilise uniquement les champs sécurisés de `Paramètres > Fournisseurs`.
+
+PinLLM fonctionne avec une politique BYOK. Les requêtes sont envoyées directement au fournisseur sélectionné. Consulte les conditions et la politique de confidentialité de ce fournisseur avant de lui transmettre des données sensibles.
+
+### Dépannage utilisateur
+
+#### Aucun fournisseur n'est disponible
+
+Ouvre `Paramètres > Fournisseurs`, ajoute une clé valide puis redémarre la sélection du fournisseur dans la barre supérieure.
+
+#### La liste des modèles reste vide
+
+Vérifie la connexion Internet, la clé API et l'URL personnalisée du fournisseur. Tu peux également saisir manuellement un identifiant de modèle dans le champ modèle.
+
+#### Une réponse s'arrête en cours de génération
+
+Vérifie le quota du fournisseur, la connexion réseau et le budget configuré. Réessaie avec un message plus court ou un autre modèle.
+
+#### Windows bloque l'application
+
+Une build de développement non signée peut être bloquée par Smart App Control. Les releases publiques doivent être signées ou distribuées au format MSIX par le Microsoft Store. Ne désactive pas une protection Windows uniquement pour installer un fichier provenant d'une source inconnue.
+
+#### Le dossier n'est plus accessible
+
+Le dossier a peut-être été déplacé, supprimé ou protégé par Windows. Utilise `Changer` pour sélectionner un dossier existant auquel ton compte possède un accès normal.
+
+### Commandes de développement
+
+```powershell
+npm run dev
+```
+
+Lance uniquement l'interface web avec le backend simulé.
+
+```powershell
+npm run tauri dev
+```
+
+Compile le backend Rust et lance l'application desktop en développement.
+
+```powershell
+npm test
+```
+
+Exécute les tests frontend.
+
+```powershell
+npm run lint
+```
+
+Analyse le code TypeScript et React.
+
+```powershell
+npm run build
+```
+
+Compile le frontend TypeScript et Vite.
+
+```powershell
+npm run tauri build
+```
+
+Crée les exécutables et installateurs de production dans `src-tauri/target/release/bundle`.
+
+### Préparer une distribution Windows
+
+1. Mets à jour la version dans les fichiers de configuration.
+2. Lance les tests et le lint.
+3. Crée la release avec `npm run tauri build`.
+4. Signe les exécutables et l'installateur pour une distribution directe.
+5. Teste l'installation, le lancement, la désinstallation et la mise à jour sur une machine Windows propre.
+6. Publie les artefacts et les notes de version.
+
+Pour éviter l'achat d'un certificat Authenticode, une distribution MSIX via le Microsoft Store permet au Store de signer le paquet après certification. Un MSI distribué directement doit être signé pour offrir une expérience fiable avec les protections Windows modernes.
 
 ## État actuel de l'implémentation
 
-Ce qui est en place dans ce commit initial :
+Fonctionnalités actuellement implémentées :
 
 - Squelette Tauri v2 + React 18 + TypeScript + Vite.
-- Outils agentiques de base côté Rust : `read_file`, `list_dir`, `create_file`, `edit_file` (recherche/remplacement), `execute_command`, tous sandboxés au dossier de travail sélectionné.
+- Outils agentiques côté Rust : `read_file`, lecture par lignes, recherche récursive, `list_dir`, création, édition, patch multi-blocs, déplacement, suppression récupérable, `execute_command` et outils Git.
 - Confirmation utilisateur obligatoire (modale) avant `create_file`, `edit_file`, `execute_command`. `read_file`/`list_dir` s'exécutent automatiquement (lecture seule) mais restent journalisées.
 - Historique des écritures avec undo (restauration du contenu précédent, ou suppression si le fichier venait d'être créé). Les commandes shell ne sont pas annulables.
 - **14 fournisseurs LLM** (OpenAI, Anthropic, Google Gemini, Mistral, Groq, DeepSeek, xAI, OpenRouter, Cohere, NVIDIA NIM, SambaNova Cloud, Hugging Face, Ollama local, personnalisé compatible OpenAI) via un registre unique côté Rust — voir [Fournisseurs LLM](#fournisseurs-llm) plus bas, dont 8 avec un vrai quota gratuit permanent documenté dans l'app. Stockage des clés via le trousseau natif de l'OS (`keyring`).
 - **Connexion OAuth** pour OpenRouter (le seul fournisseur de la liste qui expose un flux OAuth public pour l'accès API) — PKCE via un petit serveur local éphémère, sans dépendance externe.
 - Liste de modèles récupérée **en direct** depuis l'API de chaque fournisseur (jamais de liste figée dans le code, qui deviendrait fausse au premier changement de gamme des providers).
-- Interface "chat agent" avec journal d'actions en temps réel (façon Claude Code), boucle agentique multi-outils côté frontend.
-- **Deux modes** : _Chat_ (question/réponse simple, aucun outil, aucun contexte de dossier envoyé — rapide et économe) et _Work_ (boucle agentique complète). Voir [Modes Chat / Work](#modes-chat--work).
+- Interface "chat agent" avec streaming SSE, annulation réelle et journal d'actions en temps réel.
+- **Trois modes** : _Chat_, _Work_ et _Comparer_ (réponse parallèle de plusieurs modèles).
+- Pièces jointes image, PDF et texte adaptées au format du fournisseur.
 - **Statistiques d'usage** : tokens et coût estimé du jour/du mois, projection de coût en fin de mois, détail par modèle, historique quotidien, compteurs d'actions. Voir [Statistiques](#statistiques).
-- Ce README documente l'architecture **prévue** pour le système de plugins (voir plus bas) — **rien n'est encore implémenté** sur ce point, volontairement, en attente de validation.
+- Plugins manifeste TOML et plugins WASI via `wasmtime`, avec liste blanche d'exécutables et provenance affichée dans le journal.
 - Design visuel retravaillé (palette ambre/anthracite, IBM Plex Sans/Mono, icônes SVG) à partir d'une passe Claude Design + d'une revue HIG (`/apple-design`) — voir [Design](#design).
 - **Système de licence LicenseGate** : l'appli ne se lance que si une clé de licence valide est activée — vérifiée en ligne auprès de licensegate.io (signature de la réponse contrôlée localement), avec tolérance hors-ligne après la première activation. Voir [Licence](#licence).
-- **Paramètres étendus et réorganisés** (modale à onglets — Général, Fournisseurs, Agent, Statistiques & budget, Licence, Confidentialité) : rouverture du dernier workspace, mode par défaut, dernier fournisseur/modèle mémorisés, plafond d'itérations d'outils, température, confirmation étendue aux lectures, alerte de budget mensuel, réinitialisation des statistiques, effacement groupé des clés API. Voir [Paramètres](#paramètres).
+- **Paramètres étendus** : profils, routing, comparaison, favoris, mémoire, plugins, tâches planifiées, budget et confidentialité.
 
-Ce qui n'est **pas** implémenté (hors scope de cette première passe, voir le brief produit) : mode comparaison multi-LLM, routing configurable, mémoire de contexte persistante multi-session.
+Les fonctions nécessitant des secrets de publication, comme la signature des installateurs, sont préparées dans le workflow mais doivent être renseignées dans les secrets GitHub.
 
 ## Prérequis & lancement
 
@@ -125,12 +547,13 @@ Chaque fournisseur peut porter un `free_tier_note` dans le registre (`ProviderDe
 
 **Exclus après vérification** (au 27/08/2026, sources officielles) : **Cerebras** (carte bancaire obligatoire, 5 $ expirant en 30 jours), **Together AI** (5 $ prépayés obligatoires, aucune clé sans paiement), **DeepInfra** (carte ou prépaiement obligatoire), **Novita** (un seul modèle "time limited free", pas de palier permanent confirmé), **GitHub Models** (service entièrement fermé le 30/07/2026). **Cloudflare Workers AI** a un vrai quota gratuit (10 000 neurons/jour, sans CB) mais son endpoint compatible OpenAI n'expose pas de `GET /models` — incompatible avec le sélecteur de modèles actuel de PinLLM (`list_models`, pas de saisie manuelle), donc non intégré pour l'instant plutôt que branché à moitié cassé.
 
-## Modes Chat / Work
+## Modes Chat / Work / Comparer
 
 Sélecteur dans la barre du haut, état dans `store.mode` (`src/lib/store.ts`) :
 
-- **Chat** — un seul aller-retour avec le LLM (`sendChatMessage` dans `src/llm/agentLoop.ts`) : pas d'outils, pas de prompt système décrivant le workspace, juste l'historique de conversation. Ne nécessite **aucun** dossier de travail — l'écran de sélection de workspace est court-circuité dans ce mode (`App.tsx`).
+- **Chat** — un aller-retour streamé avec le LLM, sans outils ni contexte de dossier. Les pièces jointes compatibles peuvent être incluses.
 - **Work** — la boucle agentique complète telle qu'elle existait déjà (`sendWorkMessage`) : outils fichiers/commande, confirmations, journal d'actions. Exige un workspace, comme avant.
+- **Comparer** — envoie la même demande en parallèle au modèle actif et aux cibles configurées dans Paramètres > Agent, puis affiche chaque réponse avec sa provenance.
 
 Changer de mode ne convertit pas la conversation en cours ; passer de Chat à Work affiche à nouveau le sélecteur de workspace si aucun n'est actif.
 
@@ -198,7 +621,7 @@ Un plugin Tauri "natif" (bibliothèque Rust compilée, chargée dans le process)
 Aucun code tiers exécuté. Un plugin est un simple fichier déclaratif décrivant de nouveaux outils comme des **gabarits de commande shell ou de requête HTTP paramétrés**, couvrant déjà bien les cas cités en exemple (Docker, Git, base de données = wrapper de CLI ou d'API REST existante).
 
 ```toml
-# ~/.pinllm/plugins/docker/plugin.toml
+# dossier de données PinLLM/plugins/docker/plugin.toml
 [plugin]
 id = "docker"
 name = "Docker"
@@ -246,15 +669,15 @@ Le module WASM importe des fonctions hôte (`pinllm_fs_read`, `pinllm_fs_write`,
 
 ### SDK
 
-Dans les deux cas, un plugin ajoute des `ToolSpec` (même format que `src/llm/tools.ts`) qui sont fusionnés dans la liste envoyée au LLM, préfixés `plugin:<id>:<tool>` pour que la provenance soit visible dans le journal d'actions et la modale de confirmation (ex. _"Docker (plugin) veut exécuter : docker stop abc123"_). Le SDK niveau 1 est essentiellement le schéma TOML ci-dessus ; le SDK niveau 2 sera un crate Rust `pinllm-plugin-sdk` (ou un template WASI minimal) exposant les imports hôte.
+Dans les deux cas, un plugin ajoute des `ToolSpec` (même format que `src/llm/tools.ts`) qui sont fusionnés dans la liste envoyée au LLM, préfixés `plugin__<id>__<tool>` car les deux-points sont refusés par plusieurs APIs de function-calling. La provenance reste visible dans le journal et la modale de confirmation. Le niveau WASI reçoit le nom de l'outil et les arguments JSON via argv.
 
 ### Installation & permissions
 
-- Un plugin s'installe en déposant son dossier dans `~/.pinllm/plugins/<id>/`. Avant activation, l'app affiche les permissions déclarées (fs/network/shell) — écran de type "autorisations d'app mobile" — et l'utilisateur doit approuver explicitement.
+- Un plugin s'installe en déposant son dossier dans le dossier de données affiché par Paramètres > Plugins. Avant exécution, l'outil manifeste applique les permissions déclarées et la confirmation configurée.
 - Une mise à jour de plugin qui **élargit** ses permissions redemande une approbation ; elle n'est jamais silencieuse.
 - Niveau 1 en premier (livrable rapidement, zéro risque d'exécution de code tiers) ; niveau 2 seulement s'il y a un besoin réel non couvert par des gabarits de commande/requête.
 
-**Ce design n'est pas encore implémenté.** Merci de valider (ou d'ajuster) l'approche à deux niveaux, en particulier : le format de manifeste, la granularité de l'allowlist réseau, et si le niveau 2 (WASM) est prioritaire ou peut attendre une v2.
+Le niveau manifeste et l'exécution WASI sont implémentés. Les plugins sont chargés depuis le dossier de données de l'application, accessible via Paramètres > Plugins. Les modules WASI doivent exporter un point d'entrée compatible avec `wasmtime` et reçoivent le nom de l'outil puis les arguments JSON. Les permissions réseau sont réservées au futur outil HTTP et ne sont pas accordées implicitement.
 
 ## Conventions & qualité
 
@@ -267,9 +690,8 @@ Règles suivies dans ce dépôt, pour que le code et l'interface ne se lisent pa
 - **Les détails d'API externes sont vérifiés, pas devinés** : avant d'écrire le client Gemini, le format exact du function-calling (rôle `user` pour `functionResponse`, corrélation par `id`) a été confirmé sur la documentation officielle plutôt que reconstitué de mémoire — l'API a changé plusieurs fois et une hypothèse fausse aurait produit un bug silencieux. Le choix de rester sur `generateContent` plutôt que la nouvelle Interactions API de Google est documenté comme un compromis assumé, pas caché.
 - **Erreurs typées, pas de chaînes magiques** : `AppError` (Rust) est un enum sérialisé en `{kind, message}`, jamais une simple `String` — le frontend peut brancher sur `kind` sans parser du texte.
 
-## Roadmap explicitement différée
+## Éléments nécessitant encore une configuration de production
 
-- Mode comparaison multi-LLM (envoyer la même tâche à plusieurs modèles).
-- Système de routing configurable (règles de redirection par type de tâche).
-- Mémoire de contexte persistante inter-sessions (au-delà de l'historique d'actions déjà en place).
-- Licence : usage de `scope` (édition/plan) et `metadata` (ex. nom de machine) dans l'appel de vérification LicenseGate — non exploités pour l'instant, voir [Licence](#licence). Le comptage d'activations par licence (`IP_LIMIT_EXCEEDED`) et la révocation sont déjà gérés côté LicenseGate, pas à construire côté PinLLM.
+- Renseigner `TAURI_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` dans GitHub Actions.
+- Générer au moins une release GitHub signée pour que l'endpoint updater fournisse un manifeste `latest.json`.
+- Installer `wasmtime` si des plugins WASI sont utilisés.

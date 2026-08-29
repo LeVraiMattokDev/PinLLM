@@ -12,6 +12,7 @@ pub enum ProviderKind {
     OpenAiCompatible,
     Anthropic,
     Gemini,
+    Codex,
 }
 
 /// Paramètres du flux OAuth PKCE d'un fournisseur qui délivre une clé API en
@@ -64,6 +65,18 @@ pub const OPENROUTER_OAUTH: OAuthPkceConfig = OAuthPkceConfig {
 };
 
 pub const PROVIDERS: &[ProviderDefinition] = &[
+    ProviderDefinition {
+        id: "codex",
+        name: "Codex (abonnement local)",
+        kind: ProviderKind::Codex,
+        default_base_url: "local://codex-app-server",
+        base_url_configurable: false,
+        api_key_required: false,
+        oauth: None,
+        docs_url: "https://learn.chatgpt.com/docs/auth",
+        signup_url: None,
+        free_tier_note: Some("Utilise la session ChatGPT locale de Codex. Pris en charge dans Chat et Comparer ; Work reste géré par les fournisseurs API de PinLLM."),
+    },
     ProviderDefinition {
         id: "openai",
         name: "OpenAI",

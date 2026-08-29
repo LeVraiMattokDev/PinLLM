@@ -13,12 +13,13 @@
 //! d'un appel d'outil est renvoyé comme un tour `role: "user"` contenant une
 //! part `functionResponse` — pas un rôle `tool` dédié.
 
+use base64::Engine;
 use serde_json::json;
 
 use crate::error::{AppError, AppResult};
 
 use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
-use super::{read_json_body, truncate_body_for_error, ModelInfo};
+use super::{read_json_body, truncate_body_for_error, ModelInfo, StreamCallback};
 
 fn build_contents_and_system(
     messages: &[ChatMessage],
@@ -37,9 +38,22 @@ fn build_contents_and_system(
                 }
             }
             Role::User => {
+                let mut parts = vec![json!({ "text": m.content.clone().unwrap_or_default() })];
+                for attachment in &m.attachments {
+                    if attachment.mime_type.starts_with("image/") || attachment.mime_type == "application/pdf"
+                    {
+                        parts.push(json!({ "inlineData": { "mimeType": attachment.mime_type, "data": attachment.data } }));
+                    } else if let Ok(bytes) =
+                        base64::engine::general_purpose::STANDARD.decode(&attachment.data)
+                    {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            parts.push(json!({ "text": format!("Fichier {}:\n{}", attachment.name, text) }));
+                        }
+                    }
+                }
                 contents.push(json!({
                     "role": "user",
-                    "parts": [{ "text": m.content.clone().unwrap_or_default() }]
+                    "parts": parts
                 }));
             }
             Role::Assistant => {
@@ -211,6 +225,82 @@ pub async fn chat_completion(
     })
 }
 
+pub async fn chat_completion_stream(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    temperature: Option<f32>,
+    on_delta: StreamCallback,
+) -> AppResult<ChatResponse> {
+    let (system, contents) = build_contents_and_system(messages);
+    let mut body = json!({ "contents": contents });
+    if let Some(value) = system {
+        body["systemInstruction"] = value;
+    }
+    if let Some(value) = temperature {
+        body["generationConfig"] = json!({ "temperature": value });
+    }
+    let url =
+        format!("{}/v1beta/models/{}:streamGenerateContent?alt=sse", base_url.trim_end_matches('/'), model);
+    let mut response = client.post(url).header("x-goog-api-key", api_key).json(&body).send().await?;
+    let status = response.status();
+    if !status.is_success() {
+        let (payload, raw) = read_json_body(response).await?;
+        let message = payload["error"]["message"].as_str().unwrap_or(&raw);
+        return Err(AppError::ProviderResponse(format!(
+            "Gemini ({}): {}",
+            status,
+            truncate_body_for_error(message)
+        )));
+    }
+    let mut buffer = String::new();
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut stop_reason = "stop".to_string();
+    let mut usage: Option<Usage> = None;
+    let mut received_bytes = 0usize;
+    while let Some(chunk) = response.chunk().await? {
+        received_bytes = received_bytes.saturating_add(chunk.len());
+        if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
+            return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
+        }
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(boundary) = buffer.find("\n\n") {
+            let event = buffer[..boundary].to_string();
+            buffer.drain(..boundary + 2);
+            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+                if let Some(parts) = payload["candidates"][0]["content"]["parts"].as_array() {
+                    let (text, thought, _) = parse_parts(parts);
+                    if !text.is_empty() {
+                        on_delta(text.clone());
+                        content.push_str(&text);
+                    }
+                    reasoning.push_str(&thought);
+                }
+                if payload["candidates"][0]["finishReason"].as_str() == Some("MAX_TOKENS") {
+                    stop_reason = "length".to_string();
+                }
+                if let Some(value) = payload.get("usageMetadata") {
+                    usage = Some(Usage {
+                        input_tokens: value["promptTokenCount"].as_u64().unwrap_or(0) as u32,
+                        output_tokens: value["candidatesTokenCount"].as_u64().unwrap_or(0) as u32,
+                    });
+                }
+            }
+        }
+    }
+    Ok(ChatResponse {
+        content: (!content.is_empty()).then_some(content),
+        tool_calls: Vec::new(),
+        stop_reason,
+        usage,
+        reasoning: (!reasoning.is_empty()).then_some(reasoning),
+    })
+}
+
 pub async fn list_models(
     client: &reqwest::Client,
     base_url: &str,
@@ -242,7 +332,7 @@ pub async fn list_models(
             let raw_name = m["name"].as_str()?;
             let id = raw_name.strip_prefix("models/").unwrap_or(raw_name).to_string();
             let label = m["displayName"].as_str().unwrap_or(&id).to_string();
-            Some(ModelInfo { id, label })
+            Some(ModelInfo::basic(id, label))
         })
         .collect();
     Ok(models)

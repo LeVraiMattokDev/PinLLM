@@ -4,12 +4,13 @@
 //! fournisseur personnalisé — un seul client au lieu d'en dupliquer un par
 //! fournisseur, puisqu'ils partagent le même contrat d'API.
 
+use base64::Engine;
 use serde_json::json;
 
 use crate::error::{AppError, AppResult};
 
 use super::types::{ChatMessage, ChatResponse, Role, ToolCall, ToolSpec, Usage};
-use super::{read_json_body, truncate_body_for_error, ModelInfo};
+use super::{read_json_body, truncate_body_for_error, ModelInfo, StreamCallback};
 
 fn role_str(role: Role) -> &'static str {
     match role {
@@ -30,7 +31,25 @@ fn build_messages(messages: &[ChatMessage]) -> serde_json::Value {
         .filter(|m| m.is_error != Some(true))
         .map(|m| {
             let mut obj = json!({ "role": role_str(m.role) });
-            if let Some(content) = &m.content {
+            if m.role == Role::User && !m.attachments.is_empty() {
+                let mut parts = Vec::new();
+                if let Some(content) = &m.content {
+                    parts.push(json!({ "type": "text", "text": content }));
+                }
+                for attachment in &m.attachments {
+                    if attachment.mime_type.starts_with("image/") {
+                        parts.push(json!({
+                            "type": "image_url",
+                            "image_url": { "url": format!("data:{};base64,{}", attachment.mime_type, attachment.data) }
+                        }));
+                    } else if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&attachment.data) {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            parts.push(json!({ "type": "text", "text": format!("Fichier {}:\n{}", attachment.name, text) }));
+                        }
+                    }
+                }
+                obj["content"] = json!(parts);
+            } else if let Some(content) = &m.content {
                 obj["content"] = json!(content);
             } else if m.tool_calls.is_empty() {
                 obj["content"] = json!("");
@@ -121,9 +140,15 @@ pub async fn chat_completion(
 }
 
 fn parse_response(payload: &serde_json::Value) -> AppResult<ChatResponse> {
-    let choice = payload["choices"]
-        .get(0)
-        .ok_or_else(|| AppError::ProviderResponse("réponse sans 'choices'".to_string()))?;
+    if let Some(message) = provider_error(payload) {
+        return Err(AppError::ProviderResponse(message));
+    }
+    let choice = payload["choices"].get(0).ok_or_else(|| {
+        AppError::ProviderResponse(format!(
+            "réponse sans 'choices' : {}",
+            truncate_body_for_error(&payload.to_string())
+        ))
+    })?;
     let message = &choice["message"];
 
     let content = message["content"].as_str().map(|s| s.to_string());
@@ -131,7 +156,7 @@ fn parse_response(payload: &serde_json::Value) -> AppResult<ChatResponse> {
     // telle quelle par plusieurs fournisseurs compatibles OpenAI pour leurs
     // modèles "reasoning" (ex. Groq) — jamais mélangé à `content` par ces
     // API elles-mêmes, contrairement à Gemini (voir `llm/gemini.rs`).
-    let reasoning = message["reasoning_content"].as_str().map(|s| s.to_string());
+    let reasoning = extract_reasoning(message);
 
     let mut tool_calls = Vec::new();
     if let Some(arr) = message["tool_calls"].as_array() {
@@ -177,6 +202,130 @@ fn parse_response(payload: &serde_json::Value) -> AppResult<ChatResponse> {
     Ok(ChatResponse { content, tool_calls, stop_reason, usage, reasoning })
 }
 
+fn provider_error(payload: &serde_json::Value) -> Option<String> {
+    let error = payload.get("error")?;
+    if error.is_null() {
+        return None;
+    }
+
+    let message = error["message"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| truncate_body_for_error(&error.to_string()));
+    let code = error["code"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| error["code"].as_i64().map(|value| value.to_string()));
+    let provider = error["metadata"]["provider_name"].as_str();
+    let raw = error["metadata"]["raw"].as_str();
+
+    let mut details = vec![message];
+    if let Some(code) = code {
+        details.push(format!("code {code}"));
+    }
+    if let Some(provider) = provider {
+        details.push(format!("fournisseur d'exécution : {provider}"));
+    }
+    if let Some(raw) = raw {
+        let raw = truncate_body_for_error(raw);
+        if !raw.is_empty() && !details.iter().any(|detail| detail == &raw) {
+            details.push(raw);
+        }
+    }
+    Some(details.join(" · "))
+}
+
+fn extract_reasoning(message: &serde_json::Value) -> Option<String> {
+    for field in ["reasoning", "reasoning_content"] {
+        if let Some(value) = message[field].as_str().filter(|value| !value.trim().is_empty()) {
+            return Some(value.to_string());
+        }
+    }
+
+    let details = message["reasoning_details"].as_array()?;
+    let parts: Vec<&str> = details
+        .iter()
+        .filter_map(|detail| detail["text"].as_str().or_else(|| detail["summary"].as_str()))
+        .filter(|value| !value.trim().is_empty())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+pub async fn chat_completion_stream(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: Option<&str>,
+    model: &str,
+    messages: &[ChatMessage],
+    temperature: Option<f32>,
+    on_delta: StreamCallback,
+) -> AppResult<ChatResponse> {
+    let mut body = json!({ "model": model, "messages": build_messages(messages), "stream": true });
+    if let Some(value) = temperature {
+        body["temperature"] = json!(value);
+    }
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let mut response = apply_auth(client.post(url), api_key).json(&body).send().await?;
+    let status = response.status();
+    if !status.is_success() {
+        let (payload, raw) = read_json_body(response).await?;
+        let message = payload["error"]["message"].as_str().unwrap_or(&raw);
+        return Err(AppError::ProviderResponse(format!("{} : {}", status, truncate_body_for_error(message))));
+    }
+
+    let mut buffer = String::new();
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut stop_reason = "stop".to_string();
+    let mut usage: Option<Usage> = None;
+    let mut received_bytes = 0usize;
+    while let Some(chunk) = response.chunk().await? {
+        received_bytes = received_bytes.saturating_add(chunk.len());
+        if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
+            return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
+        }
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(boundary) = buffer.find("\n\n") {
+            let event = buffer[..boundary].to_string();
+            buffer.drain(..boundary + 2);
+            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
+                let data = line.trim();
+                if data == "[DONE]" || data.is_empty() {
+                    continue;
+                }
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+                if let Some(value) = payload["choices"][0]["delta"]["content"].as_str() {
+                    content.push_str(value);
+                    on_delta(value.to_string());
+                }
+                let delta = &payload["choices"][0]["delta"];
+                if let Some(value) = extract_reasoning(delta) {
+                    reasoning.push_str(&value);
+                }
+                if let Some(message) = provider_error(&payload) {
+                    return Err(AppError::ProviderResponse(message));
+                }
+                if let Some(reason) = payload["choices"][0]["finish_reason"].as_str() {
+                    stop_reason = if reason == "length" { "length" } else { "stop" }.to_string();
+                }
+                if let Some(value) = payload.get("usage") {
+                    usage = Some(Usage {
+                        input_tokens: value["prompt_tokens"].as_u64().unwrap_or(0) as u32,
+                        output_tokens: value["completion_tokens"].as_u64().unwrap_or(0) as u32,
+                    });
+                }
+            }
+        }
+    }
+    Ok(ChatResponse {
+        content: (!content.is_empty()).then_some(content),
+        tool_calls: Vec::new(),
+        stop_reason,
+        usage,
+        reasoning: (!reasoning.is_empty()).then_some(reasoning),
+    })
+}
+
 pub async fn list_models(
     client: &reqwest::Client,
     base_url: &str,
@@ -199,7 +348,7 @@ pub async fn list_models(
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["id"].as_str().map(|id| ModelInfo { id: id.to_string(), label: id.to_string() }))
+        .filter_map(|m| m["id"].as_str().map(|id| ModelInfo::basic(id.to_string(), id.to_string())))
         .collect();
     models.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(models)
@@ -275,5 +424,53 @@ mod tests {
         });
         let response = parse_response(&payload).unwrap();
         assert_eq!(response.stop_reason, "length");
+    }
+
+    #[test]
+    fn openrouter_reasoning_field_is_preserved() {
+        let payload = json!({
+            "choices": [{
+                "finish_reason": "stop",
+                "message": { "content": "Réponse", "reasoning": "Analyse exposée par le modèle" }
+            }]
+        });
+        let response = parse_response(&payload).unwrap();
+        assert_eq!(response.reasoning.as_deref(), Some("Analyse exposée par le modèle"));
+    }
+
+    #[test]
+    fn openrouter_reasoning_details_are_flattened() {
+        let payload = json!({
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "content": "Réponse",
+                    "reasoning_details": [
+                        { "type": "reasoning.summary", "summary": "Étape résumée" },
+                        { "type": "reasoning.text", "text": "Détail textuel" }
+                    ]
+                }
+            }]
+        });
+        let response = parse_response(&payload).unwrap();
+        assert_eq!(response.reasoning.as_deref(), Some("Étape résumée\n\nDétail textuel"));
+    }
+
+    #[test]
+    fn openrouter_error_envelope_keeps_the_provider_detail() {
+        let payload = json!({
+            "error": {
+                "code": 502,
+                "message": "Provider returned an error",
+                "metadata": {
+                    "provider_name": "NVIDIA",
+                    "raw": "Model does not support tool calls"
+                }
+            }
+        });
+        let error = parse_response(&payload).unwrap_err().to_string();
+        assert!(error.contains("Provider returned an error"));
+        assert!(error.contains("NVIDIA"));
+        assert!(error.contains("Model does not support tool calls"));
     }
 }

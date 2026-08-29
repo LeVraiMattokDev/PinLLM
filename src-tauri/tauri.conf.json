@@ -12,11 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "PinLLM",
-        "width": 1200,
+        "title": "PinLLM · Bêta privée",
+        "width": 1280,
         "height": 800,
-        "minWidth": 860,
-        "minHeight": 560
+        "minWidth": 1280,
+        "minHeight": 800
       }
     ],
     "security": {
@@ -26,9 +26,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "icon": [
+      "icons-taskbar/32x32.png",
+      "icons-taskbar/128x128.png",
+      "icons-taskbar/128x128@2x.png",
+      "icons-taskbar/icon.ico"
+    ],
     "publisher": "PinLLM",
-    "shortDescription": "Agent IA de bureau multi-fournisseur (BYOK)",
+    "shortDescription": "PinLLM, bêta privée : agent IA de bureau multi-fournisseur (BYOK)",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

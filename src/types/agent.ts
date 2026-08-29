@@ -15,6 +15,12 @@ export interface FileContent {
   truncated: boolean;
 }
 
+export interface SearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
 export interface DirEntryInfo {
   name: string;
   path: string;
@@ -29,6 +35,16 @@ export interface WriteResult {
   historyId?: string;
 }
 
+export interface TextEdit {
+  search: string;
+  replace: string;
+}
+
+export interface PathActionResult {
+  path: string;
+  historyId?: string;
+}
+
 export interface CommandResult {
   command: string;
   stdout: string;
@@ -39,6 +55,12 @@ export interface CommandResult {
   historyId?: string;
 }
 
+export interface GitResult {
+  stdout: string;
+  stderr: string;
+  exitCode?: number;
+}
+
 export interface ProviderKeyStatus {
   provider: string;
   configured: boolean;
@@ -46,7 +68,9 @@ export interface ProviderKeyStatus {
 
 export type HistoryAction =
   | { kind: "writeFile"; path: string; previousContent?: string; newContent: string }
-  | { kind: "executeCommand"; command: string; exitCode?: number };
+  | { kind: "executeCommand"; command: string; exitCode?: number }
+  | { kind: "movePath"; from: string; to: string }
+  | { kind: "deletePath"; path: string; trashName: string };
 
 export interface HistoryEntry {
   id: string;
@@ -75,7 +99,23 @@ export function errorMessage(e: unknown): string {
 
 export type ActionLogStatus = "pending-confirmation" | "running" | "success" | "error" | "rejected";
 
-export type ActionKind = "read_file" | "list_dir" | "create_file" | "edit_file" | "execute_command";
+export type ActionKind =
+  | "read_file"
+  | "read_file_range"
+  | "search_text"
+  | "list_dir"
+  | "create_file"
+  | "edit_file"
+  | "apply_patch"
+  | "move_path"
+  | "delete_path"
+  | "remember_memory"
+  | "forget_memory"
+  | "git_status"
+  | "git_diff"
+  | "git_commit"
+  | "plugin_tool"
+  | "execute_command";
 
 export interface ActionLogEntry {
   id: string;
@@ -108,6 +148,12 @@ export interface ActionLogEntry {
 export const CONFIRMATION_REQUIRED: ReadonlySet<ActionKind> = new Set([
   "create_file",
   "edit_file",
+  "apply_patch",
+  "move_path",
+  "delete_path",
+  "remember_memory",
+  "forget_memory",
+  "git_commit",
   "execute_command",
 ]);
 
@@ -123,4 +169,4 @@ export interface ChatUiMessage {
  * seul aller-retour léger avec le LLM. "work" : boucle agentique complète
  * (lecture/écriture/commandes, confirmations, journal d'actions).
  */
-export type AgentMode = "chat" | "work";
+export type AgentMode = "chat" | "work" | "compare";
