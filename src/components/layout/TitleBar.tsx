@@ -42,6 +42,10 @@ export default function TitleBar() {
   const setRoutingProfile = usePinLLMStore((s) => s.setRoutingProfile);
   const lastRoutingDecision = usePinLLMStore((s) => s.lastRoutingDecision);
   const availableModelsLoading = usePinLLMStore((s) => s.availableModelsLoading);
+  const tokRouterConfigured = usePinLLMStore(
+    (s) => s.apiKeyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false
+  );
+  const tokRouterEntitlements = usePinLLMStore((s) => s.tokRouterEntitlements);
 
   const setSettingsOpen = usePinLLMStore((s) => s.setSettingsOpen);
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
@@ -267,7 +271,9 @@ export default function TitleBar() {
               ? "Discovering models"
               : lastRoutingDecision
                 ? `${lastRoutingDecision.label} · ${lastRoutingDecision.confidence}%`
-                : "TokRouter ready"}
+                : tokRouterConfigured
+                  ? `TokRouter ${tokRouterEntitlements?.edition ?? "API connected"}`
+                  : "Auto local · connect TokRouter"}
           </span>
         </div>
       )}

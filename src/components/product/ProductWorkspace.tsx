@@ -43,6 +43,156 @@ function ProductPage({
   );
 }
 
+function TokRouterView() {
+  const providers = usePinLLMStore((state) => state.providers);
+  const keyStatus = usePinLLMStore((state) => state.apiKeyStatus);
+  const setSettingsOpen = usePinLLMStore((state) => state.setSettingsOpen);
+  const entitlements = usePinLLMStore((state) => state.tokRouterEntitlements);
+  const setTokRouterEntitlements = usePinLLMStore((state) => state.setTokRouterEntitlements);
+  const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const provider = providers.find((item) => item.id === "tokrouter");
+  const connected = keyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false;
+
+  async function refreshEntitlements() {
+    setSyncing(true);
+    try {
+      setTokRouterEntitlements(await api.getTokRouterEntitlements());
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!connected) return;
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const items = await api.listModels("tokrouter");
+        if (!cancelled) setModels(items);
+      } catch (reason) {
+        if (!cancelled) setError(String(reason));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [connected]);
+
+  const visibleModels = connected ? models : [];
+
+  return (
+    <ProductPage
+      eyebrow="TokRouter"
+      title="Une seule clé. Tous les modèles."
+      description="TokRouter est le plan de contrôle de PinLLM: catalogue unifié, crédits partagés et API stable pour choisir le bon modèle sans multiplier les comptes."
+    >
+      <section className="tokrouter-hero">
+        <div className="tokrouter-hero-mark" aria-hidden="true">
+          TR
+        </div>
+        <div className="tokrouter-hero-copy">
+          <span className="product-eyebrow">PINSTUDIO PRODUCT</span>
+          <h2>Le moteur d&apos;accès multi-modèles de PinLLM</h2>
+          <p>
+            Connecte une clé TokRouter pour utiliser le catalogue partagé, centraliser la consommation et
+            faire de PinLLM ton interface de travail locale.
+          </p>
+          <div className="tokrouter-hero-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setSettingsOpen(true)}>
+              {connected ? "Gérer la clé TokRouter" : "Connecter TokRouter"}
+            </button>
+            {provider?.docsUrl && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void api.openProviderLink("tokrouter", "docs")}
+              >
+                Documentation API
+              </button>
+            )}
+          </div>
+        </div>
+        <div className={`tokrouter-connection ${connected ? "connected" : ""}`}>
+          <span>{connected ? "API CONNECTÉE" : "API NON CONNECTÉE"}</span>
+          <strong>{connected ? "Clé sécurisée dans le trousseau OS" : "Ajoute une clé sk-tok-…"}</strong>
+          <small>{provider?.baseUrl ?? "https://tokrouter.mattok.ch/api/v1"}</small>
+        </div>
+      </section>
+
+      <div className="tokrouter-grid">
+        <section className="product-section">
+          <div className="section-heading">
+            <div>
+              <h2>Catalogue API</h2>
+              <p>Les modèles visibles sont chargés depuis TokRouter, jamais figés dans l&apos;interface.</p>
+            </div>
+            <strong>{loading ? "…" : `${visibleModels.length} modèles`}</strong>
+          </div>
+          {error ? (
+            <div className="tokrouter-error">
+              Impossible de charger le catalogue. Vérifie la clé, le solde et le réseau.
+            </div>
+          ) : !connected ? (
+            <div className="product-empty">
+              Connecte TokRouter pour voir les modèles autorisés par ton compte.
+            </div>
+          ) : (
+            <div className="tokrouter-model-list">
+              {visibleModels.slice(0, 8).map((model) => (
+                <div key={model.id}>
+                  <strong>{model.label}</strong>
+                  <code>{model.id}</code>
+                </div>
+              ))}
+              {visibleModels.length > 8 && (
+                <span>+ {visibleModels.length - 8} autres modèles dans le catalogue</span>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="product-section tokrouter-access-card">
+          <span className="product-eyebrow">ENTITLEMENTS</span>
+          <h2>Accès PinLLM</h2>
+          <p>
+            Les éditions PinLLM seront activées par les droits signés retournés par TokRouter. Le contrat de
+            synchronisation est préparé côté PinLLM et doit être livré par l&apos;API TokRouter.
+          </p>
+          <ul>
+            <li>Free: chat BYOK et modèles manuels</li>
+            <li>Pro: Auto, PinCode, Council, Vault et Skills</li>
+            <li>Team: workspaces partagés, rôles, budgets et audit</li>
+          </ul>
+          <span className="tokrouter-contract-state">
+            {entitlements?.status === "active"
+              ? `Droits actifs: ${entitlements.edition ?? "free"}`
+              : (entitlements?.message ??
+                "Synchronisation d'entitlements: en attente de l'endpoint TokRouter")}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={!connected || syncing}
+            onClick={() => void refreshEntitlements()}
+          >
+            {syncing ? "Synchronisation..." : "Synchroniser les droits"}
+          </button>
+        </section>
+      </div>
+    </ProductPage>
+  );
+}
+
 function UsageView() {
   const productData = usePinLLMStore((state) => state.productData);
   const [draft, setDraft] = useState<BudgetPolicy>(productData.budgetPolicy);
@@ -767,6 +917,7 @@ function WorkspacesView() {
 
 export default function ProductWorkspace() {
   const area = usePinLLMStore((state) => state.productArea);
+  if (area === "tokrouter") return <TokRouterView />;
   if (area === "usage") return <UsageView />;
   if (area === "contextVault") return <ContextVaultView />;
   if (area === "skills") return <SkillsView />;

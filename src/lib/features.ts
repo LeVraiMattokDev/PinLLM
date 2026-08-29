@@ -1,4 +1,4 @@
-import type { LicenseStatus } from "@/types";
+import type { LicenseStatus, TokRouterEntitlements } from "@/types";
 
 export type Edition = "free" | "pro" | "team";
 export type ProductFeature =
@@ -46,6 +46,39 @@ export function hasFeature(edition: Edition, feature: ProductFeature): boolean {
 }
 
 export function featuresForLicense(license: LicenseStatus): ReadonlySet<ProductFeature> {
+  return featuresForEntitlements(license, null);
+}
+
+export function featuresForEntitlements(
+  license: LicenseStatus,
+  tokRouterEntitlements: TokRouterEntitlements | null
+): ReadonlySet<ProductFeature> {
+  if (tokRouterEntitlements?.status === "active") {
+    const edition = tokRouterEntitlements.edition ?? "free";
+    const baseline = edition === "team" ? TEAM : edition === "pro" ? PRO : FREE;
+    const requested = tokRouterEntitlements.featureCodes.filter((feature): feature is ProductFeature =>
+      [
+        "manualModels",
+        "tokRouterAuto",
+        "pinCode",
+        "council",
+        "advancedVault",
+        "smartCompression",
+        "contextDebugger",
+        "replayCompareMerge",
+        "mcp",
+        "skills",
+        "localModels",
+        "advancedAnalytics",
+        "sharedWorkspaces",
+        "roles",
+        "sharedBudgets",
+        "auditLogs",
+      ].includes(feature)
+    );
+    return requested.length ? new Set(requested) : baseline;
+  }
+  if (tokRouterEntitlements?.status === "inactive") return FREE;
   const edition = editionFromLicense(license);
   return edition === "team" ? TEAM : edition === "pro" ? PRO : FREE;
 }

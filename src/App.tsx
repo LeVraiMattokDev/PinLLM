@@ -38,6 +38,7 @@ export default function App() {
   const setProductDataLoading = usePinLLMStore((s) => s.setProductDataLoading);
   const setAvailableModels = usePinLLMStore((s) => s.setAvailableModels);
   const setAvailableModelsLoading = usePinLLMStore((s) => s.setAvailableModelsLoading);
+  const setTokRouterEntitlements = usePinLLMStore((s) => s.setTokRouterEntitlements);
   const mode = usePinLLMStore((s) => s.mode);
   const productArea = usePinLLMStore((s) => s.productArea);
 
@@ -122,7 +123,22 @@ export default function App() {
 
         void api
           .listApiKeyStatus()
-          .then(setApiKeyStatus)
+          .then((statuses) => {
+            setApiKeyStatus(statuses);
+            if (statuses.some((item) => item.provider === "tokrouter" && item.configured)) {
+              void api
+                .getTokRouterEntitlements()
+                .then(setTokRouterEntitlements)
+                .catch(() => {});
+            } else {
+              setTokRouterEntitlements({
+                status: "missingKey",
+                featureCodes: [],
+                checkedAt: Date.now(),
+                message: "Connecte une clé TokRouter pour synchroniser les droits.",
+              });
+            }
+          })
           .catch(() => {});
         void api
           .listProviders()
@@ -172,6 +188,14 @@ export default function App() {
     );
   }
 
+  if (!workspaceLoading && !settings.onboardingSeen) {
+    return (
+      <div className="app-shell onboarding-shell">
+        <OnboardingTour />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell app-product-shell">
       <AppSidebar />
@@ -186,9 +210,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {workspaceLoading ? null : !settings.onboardingSeen ? (
-          <OnboardingTour />
-        ) : needsWorkspace ? (
+        {workspaceLoading ? null : needsWorkspace ? (
           <WorkspacePicker />
         ) : conversationArea ? (
           <div className={`main-layout ${mode !== "work" ? "chat-only" : ""}`}>

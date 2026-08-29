@@ -185,6 +185,17 @@ pub fn route(request: RoutingRequest) -> AppResult<RoutingDecision> {
             "aucun modele ne respecte les capacites ou le budget demandes".to_string(),
         ));
     }
+    // Quand l'utilisateur a connecté TokRouter, son catalogue devient le
+    // plan de contrôle principal du profil Auto. On ne le privilégie que si
+    // un modèle TokRouter atteint déjà la cible de qualité et les capacités
+    // demandées, afin de conserver un vrai fallback multi-provider.
+    let tokrouter_qualified = request.profile == RoutingProfile::Auto
+        && ranked.iter().any(|(model, _, _)| {
+            model.provider == "tokrouter" && model.quality_score >= request.minimum_quality_target
+        });
+    if tokrouter_qualified {
+        ranked.retain(|(model, _, _)| model.provider == "tokrouter");
+    }
     let baseline_cost_usd = ranked
         .iter()
         .filter_map(|(model, cost, _)| cost.map(|value| (model.quality_score, value)))
@@ -211,6 +222,9 @@ pub fn route(request: RoutingRequest) -> AppResult<RoutingDecision> {
         reasons.push("cout connu pris en compte dans le classement".to_string());
     } else {
         reasons.push("prix inconnu, decision prudente sans cout invente".to_string());
+    }
+    if tokrouter_qualified {
+        reasons.push("TokRouter privilégie son catalogue unifié pour le profil Auto".to_string());
     }
     if request.requires_tools {
         reasons.push("support des outils requis".to_string());
@@ -304,5 +318,25 @@ mod tests {
         })
         .unwrap();
         assert_eq!(decision.model, "tools");
+    }
+
+    #[test]
+    fn auto_prefers_a_qualified_tokrouter_candidate() {
+        let mut direct = candidate("direct", 95, 0.1, 0.1);
+        direct.provider = "openai".to_string();
+        let mut tokrouter = candidate("openai/gpt-4o-mini", 86, 2.0, 8.0);
+        tokrouter.provider = "tokrouter".to_string();
+        let decision = route(RoutingRequest {
+            profile: RoutingProfile::Auto,
+            prompt: "Explain this".to_string(),
+            context_tokens: 1_000,
+            attachment_mime_types: Vec::new(),
+            requires_tools: false,
+            minimum_quality_target: 85,
+            per_request_limit_usd: None,
+            candidates: vec![direct, tokrouter],
+        })
+        .unwrap();
+        assert_eq!(decision.provider, "tokrouter");
     }
 }

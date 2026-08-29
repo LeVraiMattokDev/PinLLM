@@ -149,7 +149,18 @@ export const DEFAULT_PRODUCT_DATA: ProductData = {
 };
 
 export type ProductArea =
-  "chat" | "pincode" | "workspaces" | "contextVault" | "skills" | "integrations" | "usage";
+  "chat" | "tokrouter" | "pincode" | "workspaces" | "contextVault" | "skills" | "integrations" | "usage";
+
+export type TokRouterEntitlementStatus = "active" | "inactive" | "unavailable" | "missingKey";
+
+export interface TokRouterEntitlements {
+  status: TokRouterEntitlementStatus;
+  edition?: "free" | "pro" | "team";
+  featureCodes: string[];
+  checkedAt: number;
+  expiresAt?: number;
+  message?: string;
+}
 
 export interface ContextCategory {
   id: string;

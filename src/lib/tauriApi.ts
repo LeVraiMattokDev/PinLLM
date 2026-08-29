@@ -25,6 +25,7 @@ import type {
   Soul,
   RoutingDecision,
   ScheduledTask,
+  TokRouterEntitlements,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
@@ -110,6 +111,7 @@ export const tauriApi: PinLLMApi = {
   activateLicense: (key) => invoke<LicenseStatus>("activate_license", { key }),
   getLicenseStatus: () => invoke<LicenseStatus>("get_license_status"),
   deactivateLicense: () => invoke<void>("deactivate_license"),
+  getTokRouterEntitlements: () => invoke<TokRouterEntitlements>("get_tokrouter_entitlements"),
 
   getAppVersion: () => getVersion(),
 

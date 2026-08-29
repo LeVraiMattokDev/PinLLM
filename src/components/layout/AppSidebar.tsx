@@ -1,10 +1,11 @@
 import { usePinLLMStore } from "@/lib/store";
 import type { ProductArea } from "@/types";
-import { featuresForLicense, type ProductFeature } from "@/lib/features";
+import { featuresForEntitlements, type ProductFeature } from "@/lib/features";
 import pinLlmLogo from "@/assets/pinllm-logo.png";
 
 const NAV: Array<{ id: ProductArea; label: string; hint: string; feature?: ProductFeature }> = [
   { id: "chat", label: "Chat", hint: "Conversation universelle" },
+  { id: "tokrouter", label: "TokRouter", hint: "Une clé, tous les modèles" },
   { id: "pincode", label: "PinCode", hint: "Agent de developpement", feature: "pinCode" },
   { id: "workspaces", label: "Workspaces", hint: "Projets et acces" },
   { id: "contextVault", label: "Context Vault", hint: "Contexte permanent", feature: "advancedVault" },
@@ -22,11 +23,12 @@ export default function AppSidebar() {
   const setSettingsOpen = usePinLLMStore((state) => state.setSettingsOpen);
   const agentRunning = usePinLLMStore((state) => state.agentRunning);
   const license = usePinLLMStore((state) => state.license);
-  const features = featuresForLicense(license);
+  const tokRouterEntitlements = usePinLLMStore((state) => state.tokRouterEntitlements);
+  const features = featuresForEntitlements(license, tokRouterEntitlements);
 
   function navigate(next: ProductArea) {
     setArea(next);
-    if (next === "chat") setMode("chat");
+    if (next !== "pincode") setMode("chat");
     if (next === "pincode") setMode("work");
   }
 
@@ -36,7 +38,7 @@ export default function AppSidebar() {
         <img src={pinLlmLogo} alt="" aria-hidden="true" />
         <div>
           <strong>PinLLM</strong>
-          <span>AI workspace</span>
+          <span>Powered by TokRouter</span>
         </div>
       </div>
 

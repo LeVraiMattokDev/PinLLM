@@ -3275,6 +3275,381 @@ body {
   }
 }
 
+/* --- PinLLM / TokRouter neo-brutalist system --- */
+
+:root {
+  --bg: #f6f1e4;
+  --bg-elevated: #fffdf6;
+  --bg-inset: #ece5d3;
+  --bg-hover: #e4dbc6;
+  --border: #151515;
+  --border-soft: #151515;
+  --text: #151515;
+  --text-secondary: #3e3a32;
+  --text-faint: #655f54;
+  --accent: #ffb800;
+  --accent-hover: #ffd35a;
+  --accent-text: #151515;
+  --accent-wash: #ffe9a6;
+  --success: #00a67d;
+  --success-wash: #c7f3e7;
+  --warning: #f09b00;
+  --warning-wash: #fff0bc;
+  --danger: #df3d30;
+  --danger-wash: #ffd4cf;
+}
+
+body,
+.app-product-shell,
+.app-product-content,
+.main-layout,
+.chat-panel,
+.chat-messages {
+  background: var(--bg) !important;
+  color: var(--text);
+}
+
+.app-sidebar {
+  background: #151515;
+  border-right: 4px solid #151515;
+}
+
+.sidebar-brand strong,
+.sidebar-brand span,
+.sidebar-nav button,
+.sidebar-history,
+.sidebar-footer button {
+  color: #fffdf6;
+}
+
+.sidebar-nav small,
+.sidebar-brand span {
+  color: #cfc7b4;
+}
+
+.sidebar-nav button {
+  border: 2px solid transparent;
+}
+
+.sidebar-nav button:hover,
+.sidebar-history:hover,
+.sidebar-footer button:hover {
+  color: #151515;
+  background: #8eeaff;
+}
+
+.sidebar-nav button.active {
+  border-color: #151515;
+  background: var(--accent);
+  color: #151515;
+  box-shadow: 4px 4px 0 #fffdf6;
+}
+
+.sidebar-nav button.active small {
+  color: #151515;
+}
+
+.sidebar-new-chat {
+  border: 3px solid #fffdf6;
+  background: #ff5d4d;
+  color: #151515;
+  box-shadow: 4px 4px 0 #8eeaff;
+}
+
+.titlebar,
+.chat-context-bar {
+  border-color: #151515;
+  background: #fffdf6;
+}
+
+.titlebar,
+.chat-context-bar,
+.app-sidebar {
+  color: var(--text);
+}
+
+.mode-toggle,
+.routing-profile-select,
+.auto-model-status,
+.sidebar-footer {
+  border-color: #151515;
+}
+
+.mode-toggle {
+  background: #fffdf6;
+}
+
+.mode-toggle button,
+.mode-toggle button.active {
+  color: #151515;
+  border-color: #151515;
+}
+
+.mode-toggle button.active {
+  background: #8eeaff;
+}
+
+.routing-profile-select,
+.routing-profile-trigger,
+.routing-profile-menu,
+.auto-model-status {
+  background: #fffdf6;
+  color: #151515;
+}
+
+.routing-profile-kicker {
+  color: #151515;
+}
+
+.routing-profile-trigger[aria-expanded="true"] {
+  background: var(--accent);
+}
+
+.routing-profile-menu button {
+  background: #fffdf6;
+  color: #151515;
+  border-color: #151515;
+}
+
+.routing-profile-menu button span {
+  color: #3e3a32;
+}
+
+.routing-profile-menu button.active,
+.routing-profile-menu button:hover {
+  background: #8eeaff;
+}
+
+.auto-model-status {
+  background: #c7f3e7;
+}
+
+.product-page {
+  background: var(--bg);
+}
+
+.product-page h1,
+.product-page h2,
+.product-page h3,
+.chat-empty h2,
+.workspace-picker h1 {
+  color: #151515;
+  font-weight: 900;
+  letter-spacing: -0.045em;
+}
+
+.product-page-header p,
+.section-heading p,
+.product-item p,
+.chat-empty p,
+.field-hint {
+  color: #3e3a32;
+}
+
+.product-section,
+.savings-hero,
+.privacy-inspector,
+.product-item,
+.modal,
+.context-debugger,
+.message-assistant,
+.council-messages .message-assistant {
+  border: 3px solid #151515 !important;
+  background: #fffdf6 !important;
+  box-shadow: 6px 6px 0 #151515;
+}
+
+.message-user {
+  border: 3px solid #151515 !important;
+  background: #ffb800 !important;
+  color: #151515;
+  box-shadow: 4px 4px 0 #151515;
+}
+
+.chat-input-bar,
+.workspace-picker,
+.action-panel {
+  background: #fffdf6 !important;
+  border-color: #151515 !important;
+}
+
+.chat-input-bar {
+  border-top: 3px solid #151515;
+}
+
+.chat-input-bar textarea,
+.chat-input-bar input,
+.product-page input,
+.product-page select,
+.product-page textarea,
+.settings-content input,
+.settings-content select,
+.settings-content textarea {
+  border: 2px solid #151515 !important;
+  background: #fffdf6 !important;
+  color: #151515 !important;
+}
+
+.btn,
+.icon-btn,
+.chat-context-bar button,
+.council-presets button,
+.item-actions button {
+  border: 2px solid #151515 !important;
+  background: #fffdf6;
+  color: #151515;
+}
+
+.btn-primary,
+.product-page .btn-primary {
+  background: #ffb800 !important;
+  color: #151515 !important;
+}
+
+.btn-danger {
+  background: #ff5d4d !important;
+  color: #151515 !important;
+}
+
+.tokrouter-hero {
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) minmax(240px, 0.45fr);
+  gap: 22px;
+  align-items: stretch;
+  margin: 0 auto 24px;
+  padding: 22px;
+  border: 4px solid #151515;
+  background: #8eeaff;
+  box-shadow: 9px 9px 0 #151515;
+}
+
+.tokrouter-hero-mark {
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  border: 4px solid #151515;
+  background: #ffb800;
+  color: #151515;
+  font-family: var(--font-mono);
+  font-size: 39px;
+  font-weight: 900;
+  letter-spacing: -0.14em;
+}
+
+.tokrouter-hero-copy h2 {
+  margin: 0;
+  color: #151515;
+  font-size: clamp(24px, 3vw, 38px);
+}
+
+.tokrouter-hero-copy p {
+  max-width: 650px;
+  margin: 8px 0 15px;
+  color: #151515;
+  font-size: 14px;
+}
+
+.tokrouter-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.tokrouter-connection {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 4px solid #151515;
+  background: #fffdf6;
+}
+
+.tokrouter-connection.connected {
+  background: #c7f3e7;
+}
+
+.tokrouter-connection > span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.tokrouter-connection strong {
+  color: #151515;
+  font-size: 15px;
+}
+
+.tokrouter-connection small {
+  overflow-wrap: anywhere;
+  color: #3e3a32;
+}
+
+.tokrouter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr);
+  gap: 18px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.tokrouter-model-list {
+  display: grid;
+  gap: 8px;
+}
+
+.tokrouter-model-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px;
+  border: 2px solid #151515;
+  background: #f6f1e4;
+}
+
+.tokrouter-model-list code {
+  color: #3e3a32;
+  text-align: right;
+}
+
+.tokrouter-access-card {
+  background: #ffb800 !important;
+}
+
+.tokrouter-access-card h2,
+.tokrouter-access-card p,
+.tokrouter-access-card li {
+  color: #151515;
+}
+
+.tokrouter-access-card ul {
+  padding-left: 18px;
+}
+
+.tokrouter-contract-state,
+.tokrouter-error {
+  display: block;
+  margin-top: 15px;
+  padding: 9px;
+  border: 2px solid #151515;
+  background: #fffdf6;
+  color: #151515;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .tokrouter-hero,
+  .tokrouter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tokrouter-hero-mark {
+    min-height: 72px;
+  }
+}
+
 /* --- Neo-brutalist product pass --- */
 
 :root {
@@ -3629,4 +4004,103 @@ textarea {
   .tokrouter-connect-card {
     grid-template-columns: 1fr;
   }
+}
+
+/* Final surface tokens. Keep this last: the legacy dark pass above remains
+   useful for structural rules, but must never override the product palette. */
+body,
+.app-product-shell,
+.app-product-content,
+.main-layout,
+.chat-panel,
+.chat-messages,
+.product-page {
+  background: #f6f1e4 !important;
+  color: #151515 !important;
+}
+
+.product-page-header,
+.product-page-header h1,
+.product-page-header p,
+.product-page h1,
+.product-page h2,
+.product-page h3,
+.product-page p,
+.section-heading p,
+.section-heading strong,
+.product-item,
+.product-item h3,
+.product-item p,
+.metric-list dt,
+.metric-list dd,
+.tokrouter-grid,
+.tokrouter-model-list,
+.tokrouter-access-card,
+.tokrouter-access-card h2,
+.tokrouter-access-card p,
+.tokrouter-access-card li {
+  color: #151515 !important;
+}
+
+.product-section,
+.savings-hero,
+.privacy-inspector,
+.product-item,
+.modal,
+.context-debugger,
+.message-assistant,
+.council-messages .message-assistant {
+  background: #fffdf6 !important;
+  border-color: #151515 !important;
+  box-shadow: 6px 6px 0 #151515 !important;
+}
+
+.tokrouter-access-card {
+  background: #ffb800 !important;
+}
+
+.tokrouter-hero {
+  background: #8eeaff !important;
+}
+
+.tokrouter-hero-copy,
+.tokrouter-hero-copy h2,
+.tokrouter-hero-copy p,
+.tokrouter-hero-mark,
+.tokrouter-connection,
+.tokrouter-connection strong,
+.tokrouter-connection small,
+.tokrouter-connection > span {
+  color: #151515 !important;
+  opacity: 1 !important;
+}
+
+.tokrouter-hero-mark {
+  background: #ffb800 !important;
+}
+
+.tokrouter-connection {
+  background: #fffdf6 !important;
+}
+
+.tokrouter-connection.connected {
+  background: #c7f3e7 !important;
+}
+
+.tokrouter-model-list > div,
+.tokrouter-contract-state,
+.tokrouter-error {
+  background: #fffdf6 !important;
+  color: #151515 !important;
+}
+
+.message-user {
+  background: #ffb800 !important;
+  color: #151515 !important;
+}
+
+.chat-input-bar,
+.workspace-picker,
+.action-panel {
+  background: #fffdf6 !important;
 }

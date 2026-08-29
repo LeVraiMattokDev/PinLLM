@@ -17,6 +17,7 @@ import type {
   ProviderKeyStatus,
   Soul,
   RoutingDecision,
+  TokRouterEntitlements,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
@@ -749,6 +750,29 @@ export const mockApi: PinLLMApi = {
   async deactivateLicense() {
     await delay(60);
     mockLicense = { state: "none" };
+  },
+  async getTokRouterEntitlements() {
+    const connected = localStorage.getItem("pinllm-mock-key-tokrouter") === "1";
+    return {
+      status: connected ? "active" : "missingKey",
+      edition: connected ? "pro" : undefined,
+      featureCodes: connected
+        ? [
+            "tokRouterAuto",
+            "pinCode",
+            "council",
+            "advancedVault",
+            "smartCompression",
+            "contextDebugger",
+            "replayCompareMerge",
+            "mcp",
+            "skills",
+            "advancedAnalytics",
+          ]
+        : [],
+      checkedAt: Date.now(),
+      message: connected ? undefined : "Connecte une clé TokRouter pour synchroniser les droits.",
+    } satisfies TokRouterEntitlements;
   },
 
   async getAppVersion() {

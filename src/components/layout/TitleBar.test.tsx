@@ -51,6 +51,7 @@ function seedStore(overrides: Partial<ReturnType<typeof usePinLLMStore.getState>
     workspace: null,
     providers: PROVIDERS,
     apiKeyStatus: [{ provider: "openai", configured: true }],
+    tokRouterEntitlements: null,
     provider: "openai",
     models: MODELS.openai,
     modelsLoading: false,

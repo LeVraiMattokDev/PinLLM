@@ -9,11 +9,25 @@ export default function ProvidersTab() {
   const setProviders = usePinLLMStore((s) => s.setProviders);
   const apiKeyStatus = usePinLLMStore((s) => s.apiKeyStatus);
   const setApiKeyStatus = usePinLLMStore((s) => s.setApiKeyStatus);
+  const setAvailableModels = usePinLLMStore((s) => s.setAvailableModels);
+  const setTokRouterEntitlements = usePinLLMStore((s) => s.setTokRouterEntitlements);
 
   const refresh = useCallback(() => {
-    void api.listApiKeyStatus().then(setApiKeyStatus);
+    void api.listApiKeyStatus().then((statuses) => {
+      setApiKeyStatus(statuses);
+      if (statuses.some((status) => status.provider === "tokrouter" && status.configured)) {
+        void api
+          .getTokRouterEntitlements()
+          .then(setTokRouterEntitlements)
+          .catch(() => {});
+      }
+      void api
+        .listAvailableModels()
+        .then(setAvailableModels)
+        .catch(() => {});
+    });
     void api.listProviders().then(setProviders);
-  }, [setApiKeyStatus, setProviders]);
+  }, [setApiKeyStatus, setAvailableModels, setProviders, setTokRouterEntitlements]);
 
   useEffect(() => {
     refresh();
