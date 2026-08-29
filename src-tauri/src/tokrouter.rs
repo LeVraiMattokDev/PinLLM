@@ -11,6 +11,7 @@ use crate::error::{AppError, AppResult};
 
 const ENTITLEMENTS_URL: &str = "https://tokrouter.mattok.ch/api/v1/pinllm/entitlements";
 const TOOL_PERMISSIONS_URL: &str = "https://tokrouter.mattok.ch/api/v1/pinllm/permissions";
+const PINLLM_CONTRACT_VERSION: u16 = 1;
 
 const SENSITIVE_TOOL_ACTIONS: &[&str] = &[
     "create_file",
@@ -40,6 +41,7 @@ pub struct TokRouterEntitlements {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteEntitlements {
+    contract_version: u16,
     status: String,
     edition: Option<String>,
     #[serde(default)]
@@ -60,6 +62,7 @@ pub struct TokRouterToolPermission {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteToolPermission {
+    contract_version: u16,
     allowed: bool,
     expires_at: Option<u64>,
     reason_code: String,
@@ -126,6 +129,12 @@ pub async fn fetch(client: &reqwest::Client) -> AppResult<TokRouterEntitlements>
         .json()
         .await
         .map_err(|_| AppError::ProviderResponse("réponse d'entitlements TokRouter invalide".to_string()))?;
+    if remote.contract_version != PINLLM_CONTRACT_VERSION {
+        return Ok(local(
+            "unavailable",
+            Some("Version du contrat TokRouter non prise en charge. Mets PinLLM à jour.".to_string()),
+        ));
+    }
     if !matches!(remote.status.as_str(), "active" | "inactive") {
         return Err(AppError::ProviderResponse("statut d'entitlements TokRouter invalide".to_string()));
     }
@@ -193,6 +202,9 @@ pub async fn fetch_tool_permission(
         .json()
         .await
         .map_err(|_| AppError::ProviderResponse("réponse de permission TokRouter invalide".to_string()))?;
+    if remote.contract_version != PINLLM_CONTRACT_VERSION {
+        return Ok(local_tool_permission(false, "incompatible_contract"));
+    }
     if remote.reason_code.trim().is_empty() {
         return Err(AppError::ProviderResponse("code de permission TokRouter manquant".to_string()));
     }
