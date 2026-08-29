@@ -774,6 +774,15 @@ export const mockApi: PinLLMApi = {
       message: connected ? undefined : "Connecte une clé TokRouter pour synchroniser les droits.",
     } satisfies TokRouterEntitlements;
   },
+  async getTokRouterToolPermission(_action) {
+    const connected = localStorage.getItem("pinllm-mock-key-tokrouter") === "1";
+    return {
+      allowed: connected,
+      checkedAt: Date.now(),
+      expiresAt: Date.now() + 5 * 60_000,
+      reasonCode: connected ? "allowed" : "missing_key",
+    };
+  },
 
   async getAppVersion() {
     return "0.1.0";

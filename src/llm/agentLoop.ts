@@ -440,6 +440,52 @@ async function runTool(toolCall: ToolCall): Promise<string> {
     return `Erreur : outil inconnu "${toolCall.name}".`;
   }
 
+  // Une entitlement TokRouter active donne accès aux fonctions commerciales,
+  // mais les opérations locales sensibles demandent aussi une décision fraîche
+  // du chemin TokRouter fixe. Cette décision ne remplace jamais la
+  // confirmation utilisateur ni le sandbox du backend Rust.
+  const sensitiveRemoteActions = new Set([
+    "create_file",
+    "edit_file",
+    "apply_patch",
+    "move_path",
+    "delete_path",
+    "execute_command",
+    "git_commit",
+    "plugin_tool",
+  ]);
+  const entitlements = usePinLLMStore.getState().tokRouterEntitlements;
+  if (entitlements?.status === "active" && sensitiveRemoteActions.has(kind)) {
+    try {
+      const permission = await api.getTokRouterToolPermission(kind);
+      if (!permission.allowed) {
+        const detail = `Permission TokRouter refusée (${permission.reasonCode}).`;
+        addActionLogEntry({
+          id: toolCall.id,
+          kind,
+          summary: summarize(kind, args),
+          status: "rejected",
+          detail,
+          timestampMs: Date.now(),
+        });
+        recordStat(kind, "rejected");
+        return `${detail} L'action locale n'a pas été exécutée.`;
+      }
+    } catch {
+      const detail = "Permission TokRouter indisponible. L'action locale sensible est refusée par sécurité.";
+      addActionLogEntry({
+        id: toolCall.id,
+        kind,
+        summary: summarize(kind, args),
+        status: "rejected",
+        detail,
+        timestampMs: Date.now(),
+      });
+      recordStat(kind, "rejected");
+      return detail;
+    }
+  }
+
   const confirmationRequired =
     hasUntrustedContext() || (pluginTool ? true : needsConfirmation(kind, settings));
   const entry: ActionLogEntry = {

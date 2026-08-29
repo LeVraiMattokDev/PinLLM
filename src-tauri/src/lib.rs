@@ -97,6 +97,7 @@ pub fn run() {
             commands::task_cmds::delete_task,
             commands::task_cmds::run_task_now,
             commands::tokrouter_cmds::get_tokrouter_entitlements,
+            commands::tokrouter_cmds::get_tokrouter_tool_permission,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de PinLLM");

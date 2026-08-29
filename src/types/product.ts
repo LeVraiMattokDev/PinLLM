@@ -162,6 +162,17 @@ export interface TokRouterEntitlements {
   message?: string;
 }
 
+/**
+ * Décision courte et sans données personnelles, obtenue auprès du chemin
+ * TokRouter fixe avant l'exécution d'un outil local sensible.
+ */
+export interface TokRouterToolPermission {
+  allowed: boolean;
+  checkedAt: number;
+  expiresAt?: number;
+  reasonCode: string;
+}
+
 export interface ContextCategory {
   id: string;
   label: string;
