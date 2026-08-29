@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111315" />
+    <meta
+      name="description"
+      content="PinLLM est votre espace de travail IA multi-modèles, optimisé par TokRouter."
+    />
+    <title>PinLLM | One AI workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="wordmark" href="#top" aria-label="PinLLM, accueil">
+        <span class="wordmark-mark">P</span>
+        <span>PinLLM</span>
+      </a>
+      <nav aria-label="Navigation principale">
+        <a href="#product">Produit</a>
+        <a href="#tokrouter">TokRouter</a>
+        <a href="#security">Confidentialité</a>
+      </nav>
+      <div class="header-actions">
+        <a class="text-action" href="#download">Se connecter</a>
+        <a class="button button-primary" href="#download">Télécharger</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="eyebrow">PINSTUDIO · DESKTOP AI WORKSPACE</div>
+        <h1 id="hero-title">Un espace de travail.<br />Tous vos modèles.</h1>
+        <p>
+          PinLLM rassemble vos fournisseurs IA, vos projets et votre contexte dans une application de bureau
+          précise. TokRouter sélectionne le modèle adapté lorsque vous préférez ne plus y penser.
+        </p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#download">Télécharger PinLLM</a>
+          <a class="button" href="#product">Voir le produit</a>
+        </div>
+        <div class="hero-note">
+          <span class="status-dot"></span>
+          BYOK, modèles locaux et TokRouter dans la même interface.
+        </div>
+      </section>
+
+      <section class="app-preview" aria-label="Aperçu de l'application PinLLM">
+        <div class="preview-titlebar">
+          <div class="window-controls" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span>PinLLM</span>
+          <span class="preview-workspace">pinllm / product</span>
+        </div>
+        <div class="preview-body">
+          <aside class="preview-sidebar">
+            <div class="preview-logo"><b>P</b><span>PinLLM</span></div>
+            <button class="preview-new">+ <span>New chat</span></button>
+            <div class="preview-nav">
+              <span>Chats</span><span class="selected">TokRouter</span><span>PinCode</span
+              ><span>Workspaces</span><span>Context Vault</span><span>Skills</span>
+            </div>
+            <div class="preview-settings">Settings</div>
+          </aside>
+          <div class="preview-main">
+            <div class="preview-toolbar">
+              <span class="preview-tab">Chat</span><span class="preview-tab active">Auto</span>
+              <span class="preview-toolbar-spacer"></span>
+              <span class="preview-select">Auto <b>⌄</b></span>
+              <span class="preview-routing"><i></i> TokRouter connected</span>
+            </div>
+            <div class="preview-content">
+              <div class="preview-kicker">TOKROUTER</div>
+              <h2>One key. Every model.</h2>
+              <p>
+                Route automatically across your configured model catalog while keeping budgets and context
+                visible.
+              </p>
+              <div class="preview-summary">
+                <div><small>ROUTING PROFILE</small><strong>Balanced</strong></div>
+                <div><small>MODEL SELECTED</small><strong>Claude Sonnet</strong></div>
+                <div><small>ESTIMATED COST</small><strong>$0.031</strong></div>
+              </div>
+              <div class="preview-list">
+                <span><b>Model catalog</b><em>18 available</em></span>
+                <span><b>Monthly budget</b><em>CHF 13.48 / 20.00</em></span>
+                <span><b>Saved by TokRouter</b><em class="positive">58%</em></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="product" class="feature-intro">
+        <div class="eyebrow">DESIGNED FOR ACTUAL WORK</div>
+        <div class="section-heading">
+          <h2>Le chat reste simple.<br />Le reste est à portée de main.</h2>
+          <p>
+            Pas de tableau de bord décoratif. Chaque espace répond à une tâche concrète: discuter, coder,
+            comparer, conserver du contexte ou administrer une équipe.
+          </p>
+        </div>
+      </section>
+
+      <section class="feature-grid">
+        <article class="feature feature-wide">
+          <div class="feature-icon">01</div>
+          <div>
+            <h3>Chat multi-modèles</h3>
+            <p>
+              Passez d’un fournisseur à l’autre, gardez le même contexte et gardez le choix manuel quand il
+              compte vraiment.
+            </p>
+          </div>
+          <div class="mini-chat" aria-hidden="true">
+            <span class="mini-message user">Analyse ce composant et propose un correctif.</span>
+            <span class="mini-message">Je vérifie les flux, les tests et les régressions possibles.</span>
+          </div>
+        </article>
+        <article class="feature">
+          <div class="feature-icon">02</div>
+          <h3>PinCode</h3>
+          <p>
+            Planifier, explorer un dépôt, modifier des fichiers, lancer les tests et relire les changements.
+          </p>
+          <ul class="compact-list">
+            <li>Plan</li>
+            <li>Édition de 4 fichiers</li>
+            <li>Tests réussis</li>
+          </ul>
+        </article>
+        <article class="feature">
+          <div class="feature-icon">03</div>
+          <h3>Context Vault</h3>
+          <p>
+            Vos documents, instructions et préférences restent indépendants d’un fournisseur ou d’un chat.
+          </p>
+          <ul class="compact-list">
+            <li>Personal</li>
+            <li>PinStudio</li>
+            <li>Development preferences</li>
+          </ul>
+        </article>
+      </section>
+
+      <section id="tokrouter" class="router-section">
+        <div class="router-copy">
+          <div class="eyebrow">POWERED BY TOKROUTER</div>
+          <h2>Choisir le bon modèle devient une décision du système.</h2>
+          <p>
+            Auto prend en compte la tâche, les capacités requises, le contexte, le budget et la latence. Le
+            résultat reste explicable et le contrôle manuel est toujours disponible.
+          </p>
+          <a class="text-link" href="#download">Découvrir TokRouter <span>→</span></a>
+        </div>
+        <dl class="routing-record">
+          <div>
+            <dt>Chosen model</dt>
+            <dd>Claude Sonnet</dd>
+          </div>
+          <div>
+            <dt>Reason</dt>
+            <dd>Code task, repository context, quality/cost balance</dd>
+          </div>
+          <div>
+            <dt>Estimated cost</dt>
+            <dd>$0.031</dd>
+          </div>
+          <div>
+            <dt>Confidence</dt>
+            <dd>92 / 100</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="security" class="security-section">
+        <div>
+          <div class="eyebrow">PRIVACY BY DESIGN</div>
+          <h2>Une application locale, avec des décisions visibles.</h2>
+        </div>
+        <div class="security-items">
+          <article>
+            <span>01</span>
+            <h3>Vos clés restent dans le trousseau du système</h3>
+            <p>Les credentials ne sont pas stockés dans les projets ou les conversations.</p>
+          </article>
+          <article>
+            <span>02</span>
+            <h3>Les actions sensibles demandent confirmation</h3>
+            <p>PinCode montre chaque commande et chaque fichier concerné avant son exécution.</p>
+          </article>
+          <article>
+            <span>03</span>
+            <h3>Le contexte est inspectable</h3>
+            <p>Context Debugger explique ce qui est envoyé, sans exposer les secrets API.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="download" class="closing">
+        <div>
+          <div class="eyebrow">PINLLM FOR DESKTOP</div>
+          <h2>Votre environnement IA, sans bruit.</h2>
+          <p>Commencez avec vos propres clés. Ajoutez TokRouter quand vous voulez automatiser les choix.</p>
+        </div>
+        <div class="closing-actions">
+          <a class="button button-primary" href="#top">Télécharger pour Windows</a>
+          <span>macOS et Linux à venir</span>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>© PinStudio</span>
+      <span>PinLLM · TokRouter</span>
+      <div><a href="#security">Confidentialité</a><a href="#top">Documentation</a></div>
+    </footer>
+  </body>
+</html>
