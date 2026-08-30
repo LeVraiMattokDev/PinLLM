@@ -52,6 +52,7 @@ function seedStore(overrides: Partial<ReturnType<typeof usePinLLMStore.getState>
     providers: PROVIDERS,
     apiKeyStatus: [{ provider: "openai", configured: true }],
     tokRouterEntitlements: null,
+    license: { state: "valid" },
     provider: "openai",
     models: MODELS.openai,
     modelsLoading: false,
@@ -132,9 +133,29 @@ describe("TitleBar provider and model selectors", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Profil de routing" }));
     const menu = screen.getByRole("listbox", { name: "Profil de routing" });
-    fireEvent.click(within(menu).getByRole("option", { name: /Fast Réponse rapide/ }));
+    fireEvent.click(within(menu).getByRole("option", { name: /Rapide Réponse rapide/ }));
 
     expect(usePinLLMStore.getState().routingProfile).toBe("fast");
     expect(screen.queryByRole("listbox", { name: "Profil de routing" })).not.toBeInTheDocument();
+  });
+
+  it("désactive PinCode, Council et Auto quand le droit signé ne les accorde pas", async () => {
+    seedStore({
+      mode: "work",
+      routingProfile: "auto",
+      tokRouterEntitlements: {
+        status: "active",
+        edition: "free",
+        featureCodes: ["manualModels"],
+        checkedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    render(<TitleBar />);
+
+    await waitFor(() => expect(usePinLLMStore.getState().mode).toBe("chat"));
+    expect(usePinLLMStore.getState().routingProfile).toBe("manual");
+    expect(screen.getByRole("button", { name: "PinCode" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Council" })).toBeDisabled();
   });
 });

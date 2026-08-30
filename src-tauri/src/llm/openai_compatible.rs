@@ -166,7 +166,8 @@ fn parse_response(payload: &serde_json::Value) -> AppResult<ChatResponse> {
             // ça, plusieurs appels d'outils du même tour entrent en collision
             // sur `id: ""` (clés React dupliquées, tool_call_id vide renvoyé
             // au fournisseur). Même filet que gemini.rs::parse_parts.
-            let id = tc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("call_{i}"));
+            let id =
+                tc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| super::synthetic_tool_call_id(i));
             let name = tc["function"]["name"].as_str().unwrap_or_default().to_string();
             let raw_args = tc["function"]["arguments"].as_str().unwrap_or("{}");
             let arguments =
@@ -251,6 +252,44 @@ fn extract_reasoning(message: &serde_json::Value) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+fn consume_stream_event(
+    event: &str,
+    content: &mut String,
+    reasoning: &mut String,
+    stop_reason: &mut String,
+    usage: &mut Option<Usage>,
+    on_delta: &StreamCallback,
+) -> AppResult<()> {
+    for line in event.lines().filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:")) {
+        let data = line.trim();
+        if data == "[DONE]" || data.is_empty() {
+            continue;
+        }
+        let Ok(payload) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+        if let Some(value) = payload["choices"][0]["delta"]["content"].as_str() {
+            content.push_str(value);
+            on_delta(value.to_string());
+        }
+        let delta = &payload["choices"][0]["delta"];
+        if let Some(value) = extract_reasoning(delta) {
+            reasoning.push_str(&value);
+        }
+        if let Some(message) = provider_error(&payload) {
+            return Err(AppError::ProviderResponse(message));
+        }
+        if let Some(reason) = payload["choices"][0]["finish_reason"].as_str() {
+            *stop_reason = if reason == "length" { "length" } else { "stop" }.to_string();
+        }
+        if let Some(value) = payload.get("usage") {
+            *usage = Some(Usage {
+                input_tokens: value["prompt_tokens"].as_u64().unwrap_or(0) as u32,
+                output_tokens: value["completion_tokens"].as_u64().unwrap_or(0) as u32,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub async fn chat_completion_stream(
     client: &reqwest::Client,
     base_url: &str,
@@ -261,6 +300,10 @@ pub async fn chat_completion_stream(
     on_delta: StreamCallback,
 ) -> AppResult<ChatResponse> {
     let mut body = json!({ "model": model, "messages": build_messages(messages), "stream": true });
+    // Contrat OpenAI-compatible standard. Sans cette option, de nombreux
+    // fournisseurs omettent l'événement final d'usage et PinLLM ne peut ni
+    // compter la requête, ni appliquer correctement les budgets.
+    body["stream_options"] = json!({ "include_usage": true });
     if let Some(value) = temperature {
         body["temperature"] = json!(value);
     }
@@ -273,7 +316,7 @@ pub async fn chat_completion_stream(
         return Err(AppError::ProviderResponse(format!("{} : {}", status, truncate_body_for_error(message))));
     }
 
-    let mut buffer = String::new();
+    let mut buffer = super::SseBuffer::default();
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut stop_reason = "stop".to_string();
@@ -284,38 +327,19 @@ pub async fn chat_completion_stream(
         if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
             return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
         }
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(boundary) = buffer.find("\n\n") {
-            let event = buffer[..boundary].to_string();
-            buffer.drain(..boundary + 2);
-            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
-                let data = line.trim();
-                if data == "[DONE]" || data.is_empty() {
-                    continue;
-                }
-                let Ok(payload) = serde_json::from_str::<serde_json::Value>(data) else { continue };
-                if let Some(value) = payload["choices"][0]["delta"]["content"].as_str() {
-                    content.push_str(value);
-                    on_delta(value.to_string());
-                }
-                let delta = &payload["choices"][0]["delta"];
-                if let Some(value) = extract_reasoning(delta) {
-                    reasoning.push_str(&value);
-                }
-                if let Some(message) = provider_error(&payload) {
-                    return Err(AppError::ProviderResponse(message));
-                }
-                if let Some(reason) = payload["choices"][0]["finish_reason"].as_str() {
-                    stop_reason = if reason == "length" { "length" } else { "stop" }.to_string();
-                }
-                if let Some(value) = payload.get("usage") {
-                    usage = Some(Usage {
-                        input_tokens: value["prompt_tokens"].as_u64().unwrap_or(0) as u32,
-                        output_tokens: value["completion_tokens"].as_u64().unwrap_or(0) as u32,
-                    });
-                }
-            }
+        for event in buffer.push(&chunk)? {
+            consume_stream_event(
+                &event,
+                &mut content,
+                &mut reasoning,
+                &mut stop_reason,
+                &mut usage,
+                &on_delta,
+            )?;
         }
+    }
+    for event in buffer.finish()? {
+        consume_stream_event(&event, &mut content, &mut reasoning, &mut stop_reason, &mut usage, &on_delta)?;
     }
     Ok(ChatResponse {
         content: (!content.is_empty()).then_some(content),
@@ -324,6 +348,25 @@ pub async fn chat_completion_stream(
         usage,
         reasoning: (!reasoning.is_empty()).then_some(reasoning),
     })
+}
+
+fn parse_model(model: &serde_json::Value) -> Option<ModelInfo> {
+    let id = model["id"].as_str()?.to_string();
+    let label = model["display_name"].as_str().unwrap_or(&id).to_string();
+    let mut parsed = ModelInfo::basic(id, label);
+    parsed.context_window = model["context_length"].as_u64().and_then(|value| u32::try_from(value).ok());
+    parsed.input_cost_per_1m = model["prompt_credit_price_per_million"].as_f64();
+    parsed.output_cost_per_1m = model["completion_credit_price_per_million"].as_f64();
+    parsed.supports_tools = model["capabilities"]["tools"].as_bool().unwrap_or(false);
+    parsed.supports_vision = model["capabilities"]["vision"].as_bool().unwrap_or(false);
+    parsed.supports_images = parsed.supports_vision;
+    parsed.supports_reasoning = model["capabilities"]["reasoning"].as_bool().unwrap_or(false);
+    parsed.status = if model["available"].as_bool().unwrap_or(true) {
+        "available".to_string()
+    } else {
+        "unavailable".to_string()
+    };
+    Some(parsed)
 }
 
 pub async fn list_models(
@@ -344,12 +387,8 @@ pub async fn list_models(
         return Err(AppError::ProviderResponse(format!("{} : {}", status, msg)));
     }
 
-    let mut models: Vec<ModelInfo> = payload["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m["id"].as_str().map(|id| ModelInfo::basic(id.to_string(), id.to_string())))
-        .collect();
+    let mut models: Vec<ModelInfo> =
+        payload["data"].as_array().into_iter().flatten().filter_map(parse_model).collect();
     models.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(models)
 }
@@ -395,9 +434,11 @@ mod tests {
             }]
         });
         let response = parse_response(&payload).unwrap();
-        assert_eq!(response.tool_calls[0].id, "call_0");
-        assert_eq!(response.tool_calls[1].id, "call_1");
+        assert!(response.tool_calls[0].id.starts_with("call_synthetic_"));
+        assert!(response.tool_calls[1].id.starts_with("call_synthetic_"));
         assert_ne!(response.tool_calls[0].id, response.tool_calls[1].id);
+        let next = parse_response(&payload).unwrap();
+        assert_ne!(response.tool_calls[0].id, next.tool_calls[0].id);
     }
 
     #[test]
@@ -472,5 +513,26 @@ mod tests {
         assert!(error.contains("Provider returned an error"));
         assert!(error.contains("NVIDIA"));
         assert!(error.contains("Model does not support tool calls"));
+    }
+
+    #[test]
+    fn tokrouter_catalog_metadata_is_preserved() {
+        let parsed = parse_model(&json!({
+            "id": "public-code-model",
+            "display_name": "Code Model",
+            "context_length": 128000,
+            "prompt_credit_price_per_million": 1.25,
+            "completion_credit_price_per_million": 4.5,
+            "capabilities": { "tools": true, "vision": false, "reasoning": true },
+            "available": true
+        }))
+        .unwrap();
+        assert_eq!(parsed.label, "Code Model");
+        assert_eq!(parsed.context_window, Some(128_000));
+        assert_eq!(parsed.input_cost_per_1m, Some(1.25));
+        assert_eq!(parsed.output_cost_per_1m, Some(4.5));
+        assert!(parsed.supports_tools);
+        assert!(parsed.supports_reasoning);
+        assert!(!parsed.supports_vision);
     }
 }

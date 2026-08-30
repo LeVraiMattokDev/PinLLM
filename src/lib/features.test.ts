@@ -39,4 +39,24 @@ describe("centralized product entitlements", () => {
     expect(inactive.has("pinCode")).toBe(false);
     expect(inactive.has("manualModels")).toBe(true);
   });
+
+  it("treats expired or empty signed grants as Free instead of inferring Pro rights", () => {
+    const expired = featuresForEntitlements(
+      { state: "valid", edition: "pro" },
+      {
+        status: "active",
+        edition: "pro",
+        featureCodes: ["pinCode"],
+        checkedAt: Date.now() - 10_000,
+        expiresAt: Date.now() - 1,
+      }
+    );
+    expect(expired.has("pinCode")).toBe(false);
+
+    const empty = featuresForEntitlements(
+      { state: "valid", edition: "pro" },
+      { status: "active", edition: "pro", featureCodes: [], checkedAt: Date.now() }
+    );
+    expect(empty.has("pinCode")).toBe(false);
+  });
 });

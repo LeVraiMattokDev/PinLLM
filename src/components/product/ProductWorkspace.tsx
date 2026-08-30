@@ -258,7 +258,14 @@ function UsageView() {
             </div>
             {stats && <strong>{formatCostUsd(stats.monthCostUsd)}</strong>}
           </div>
-          <div className="budget-progress" aria-label={`Budget utilise a ${ratio.toFixed(0)}%`}>
+          <div
+            className="budget-progress"
+            role="progressbar"
+            aria-label={`Budget utilisé à ${ratio.toFixed(0)} %`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(ratio)}
+          >
             <span style={{ width: `${ratio}%` }} />
           </div>
           <div className="form-grid two-columns">

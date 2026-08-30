@@ -3,15 +3,15 @@
   --bg-elevated: #17191c;
   --bg-inset: #0e1012;
   --bg-hover: #23262b;
-  --border: #2d3136;
-  --border-soft: #24272b;
+  --border: #626972;
+  --border-soft: #34383e;
 
   /* --text-faint est réservé au texte vraiment secondaire (métadonnées) ;
      tout contenu qui compte utilise --text ou --text-secondary, qui passent
      tous deux le seuil de contraste desktop (4.5:1 sous 18pt). */
   --text: #f2f2f2;
   --text-secondary: #a7abb2;
-  --text-faint: #71767e;
+  --text-faint: #8d929a;
 
   --accent: #c9a45d;
   --accent-hover: #d5b26d;
@@ -28,8 +28,8 @@
 
   --radius: 9px;
   --radius-lg: 12px;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
 }
 
 * {
@@ -926,11 +926,28 @@ code {
 .history-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 0;
   border-radius: var(--radius);
   border: 1px solid transparent;
   cursor: pointer;
+}
+.history-row-open {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  padding: 10px 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.history-row-open:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .history-row:hover {
   background: var(--bg-hover);
@@ -3165,29 +3182,34 @@ body {
   padding: 0 20px 15px;
 }
 
-.context-category-list details {
+.context-category {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   border-bottom: 1px solid var(--border-soft);
 }
 
-.context-category-list details.disabled {
+.context-category.disabled {
   opacity: 0.48;
 }
 
-.context-category-list summary {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 0;
-  cursor: pointer;
-}
-
-.context-category-list summary button {
+.context-category > button {
+  align-self: center;
+  margin: 7px 0 7px 12px;
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
   color: var(--text-secondary);
   background: var(--bg-inset);
+}
+
+.context-category-list summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  cursor: pointer;
 }
 
 .context-category-list pre {
@@ -4113,11 +4135,11 @@ body,
   --bg-elevated: #17191c;
   --bg-inset: #0e1012;
   --bg-hover: #23262b;
-  --border: #2d3136;
-  --border-soft: #24272b;
+  --border: #626972;
+  --border-soft: #34383e;
   --text: #f2f2f2;
   --text-secondary: #a7abb2;
-  --text-faint: #71767e;
+  --text-faint: #8d929a;
   --accent: #c9a45d;
   --accent-hover: #d5b26d;
   --accent-text: #111315;
@@ -4144,6 +4166,17 @@ body,
 .license-gate {
   background: var(--bg) !important;
   color: var(--text) !important;
+}
+
+.workspace-picker h1,
+.license-gate h1 {
+  color: var(--text) !important;
+}
+
+.workspace-picker > p,
+.license-gate > p {
+  color: var(--text-secondary) !important;
+  font-size: 13px;
 }
 
 * {
@@ -4733,21 +4766,15 @@ textarea:focus {
 
 @media (max-width: 980px) {
   .app-sidebar {
-    width: 64px;
+    width: 190px;
     padding-inline: 8px;
   }
 
-  .sidebar-brand div,
-  .sidebar-new-chat:not(:hover) span + *,
-  .sidebar-history,
-  .sidebar-nav button small,
-  .sidebar-nav button span,
-  .sidebar-footer button {
+  .sidebar-nav button small {
     display: none;
   }
 
   .sidebar-new-chat {
-    justify-content: center;
     margin-inline: 0;
   }
 
@@ -4794,8 +4821,9 @@ textarea:focus {
   .sidebar-nav {
     width: 100%;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 3px;
+    overflow-x: auto;
   }
 
   .sidebar-nav button,
@@ -4804,10 +4832,7 @@ textarea:focus {
     min-height: 38px;
     padding: 6px 8px;
     font-size: 10px;
-  }
-
-  .sidebar-nav button:nth-child(n + 6) {
-    display: none;
+    min-width: 64px;
   }
 
   .titlebar {
@@ -4819,8 +4844,7 @@ textarea:focus {
   .titlebar-divider,
   .titlebar-workspace,
   .provider-select,
-  .model-select,
-  .titlebar > .icon-btn {
+  .model-select {
     display: none;
   }
 

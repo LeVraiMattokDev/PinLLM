@@ -36,6 +36,15 @@ pub fn enrich(provider: &str, mut model: ModelInfo) -> ModelInfo {
     let price = pricing::price_for_model(provider, &model.id);
 
     model.provider = provider.to_string();
+    if provider == "tokrouter" {
+        // TokRouter publie les métadonnées autoritaires dans /models. Les
+        // heuristiques ci-dessous ne doivent pas les remplacer par des
+        // suppositions dérivées du nom public du modèle.
+        model.quality_score = quality;
+        model.speed_score = speed;
+        model.is_local = false;
+        return model;
+    }
     model.input_cost_per_1m = price.map(|item| item.input_per_1m);
     model.output_cost_per_1m = price.map(|item| item.output_per_1m);
     model.supports_tools = !matches!(kind, Some(ProviderKind::Codex));
@@ -71,5 +80,23 @@ mod tests {
             enrich("mistral", ModelInfo::basic("codestral-current".to_string(), "Codestral".to_string()));
         assert!(model.quality_score >= 90);
         assert!(model.supports_tools);
+    }
+
+    #[test]
+    fn tokrouter_keeps_authoritative_catalog_metadata() {
+        let mut source = ModelInfo::basic("public-model".to_string(), "Public Model".to_string());
+        source.context_window = Some(200_000);
+        source.input_cost_per_1m = Some(1.5);
+        source.output_cost_per_1m = Some(6.0);
+        source.supports_tools = false;
+        source.supports_vision = true;
+        source.supports_reasoning = true;
+        let model = enrich("tokrouter", source);
+        assert_eq!(model.context_window, Some(200_000));
+        assert_eq!(model.input_cost_per_1m, Some(1.5));
+        assert_eq!(model.output_cost_per_1m, Some(6.0));
+        assert!(!model.supports_tools);
+        assert!(model.supports_vision);
+        assert!(model.supports_reasoning);
     }
 }

@@ -1,12 +1,15 @@
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::error::AppResult;
 use crate::state::AppState;
 use crate::tokrouter::{self, TokRouterEntitlements, TokRouterToolPermission};
 
 #[tauri::command]
-pub async fn get_tokrouter_entitlements(state: State<'_, AppState>) -> AppResult<TokRouterEntitlements> {
-    tokrouter::fetch(&state.http_client).await
+pub async fn get_tokrouter_entitlements(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<TokRouterEntitlements> {
+    tokrouter::fetch(&app, &state.http_client).await
 }
 
 #[tauri::command]

@@ -15,11 +15,26 @@ import type {
   RoutingDecision,
   ToolCall,
   ToolSpec,
+  TokRouterToolPermission,
 } from "@/types";
 import { CONFIRMATION_REQUIRED, errorMessage } from "@/types";
 import { TOOL_NAME_TO_KIND, TOOL_SPECS } from "./tools";
+import { featuresForEntitlements } from "@/lib/features";
 
 const activeRequestIds = new Set<string>();
+const tokRouterPermissionCache = new Map<string, TokRouterToolPermission>();
+
+async function tokRouterPermission(action: string): Promise<TokRouterToolPermission> {
+  const entitlement = usePinLLMStore.getState().tokRouterEntitlements;
+  const scope = `${entitlement?.checkedAt ?? 0}:${action}`;
+  const cached = tokRouterPermissionCache.get(scope);
+  if (cached && (!cached.expiresAt || cached.expiresAt > Date.now())) return cached;
+  const permission = await api.getTokRouterToolPermission(action);
+  if (permission.expiresAt && permission.expiresAt > Date.now()) {
+    tokRouterPermissionCache.set(scope, permission);
+  }
+  return permission;
+}
 
 function messageProvenance(
   provider: string,
@@ -457,7 +472,7 @@ async function runTool(toolCall: ToolCall): Promise<string> {
   const entitlements = usePinLLMStore.getState().tokRouterEntitlements;
   if (entitlements?.status === "active" && sensitiveRemoteActions.has(kind)) {
     try {
-      const permission = await api.getTokRouterToolPermission(kind);
+      const permission = await tokRouterPermission(kind);
       if (!permission.allowed) {
         const detail = `Permission TokRouter refusée (${permission.reasonCode}).`;
         addActionLogEntry({
@@ -670,11 +685,15 @@ async function runTool(toolCall: ToolCall): Promise<string> {
       }
       case "execute_command": {
         const res = await api.executeCommand(String(args.command ?? ""));
+        const succeeded = res.exitCode === 0;
         updateActionLogEntry(toolCall.id, {
-          status: "success",
+          status: succeeded ? "success" : "error",
           detail: `Code de sortie : ${res.exitCode ?? "?"}\n\n${res.stdout}${res.stderr ? `\n[stderr]\n${res.stderr}` : ""}`,
+          ...(!succeeded
+            ? { error: `La commande s'est terminée avec le code ${res.exitCode ?? "inconnu"}.` }
+            : {}),
         });
-        recordStat(kind, "success");
+        recordStat(kind, succeeded ? "success" : "error");
         return JSON.stringify(res);
       }
     }
@@ -1061,6 +1080,19 @@ async function resolveTarget(
 
 export async function sendUserMessage(userText: string, attachments: Attachment[] = []): Promise<void> {
   const store = usePinLLMStore.getState();
+  const features = featuresForEntitlements(store.license, store.tokRouterEntitlements);
+  const unavailable =
+    store.mode === "work" && !features.has("pinCode")
+      ? "PinCode n'est pas autorisé par les droits actifs."
+      : store.mode === "compare" && !features.has("council")
+        ? "Council n'est pas autorisé par les droits actifs."
+        : store.routingProfile !== "manual" && !features.has("tokRouterAuto")
+          ? "Le routage automatique n'est pas autorisé par les droits actifs."
+          : null;
+  if (unavailable) {
+    store.addMessage({ role: "assistant", content: unavailable, isError: true });
+    return;
+  }
   store.addMessage({
     role: "user",
     content: userText,

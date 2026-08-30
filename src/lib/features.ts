@@ -53,9 +53,10 @@ export function featuresForEntitlements(
   license: LicenseStatus,
   tokRouterEntitlements: TokRouterEntitlements | null
 ): ReadonlySet<ProductFeature> {
-  if (tokRouterEntitlements?.status === "active") {
-    const edition = tokRouterEntitlements.edition ?? "free";
-    const baseline = edition === "team" ? TEAM : edition === "pro" ? PRO : FREE;
+  if (
+    tokRouterEntitlements?.status === "active" &&
+    (!tokRouterEntitlements.expiresAt || tokRouterEntitlements.expiresAt > Date.now())
+  ) {
     const requested = tokRouterEntitlements.featureCodes.filter((feature): feature is ProductFeature =>
       [
         "manualModels",
@@ -76,8 +77,12 @@ export function featuresForEntitlements(
         "auditLogs",
       ].includes(feature)
     );
-    return requested.length ? new Set(requested) : baseline;
+    // Le contrat signé est autoritaire. Une liste vide signifie qu'aucune
+    // fonction commerciale n'est accordée, pas qu'il faut reconstruire un
+    // baseline implicite à partir du nom de l'édition.
+    return new Set(requested);
   }
+  if (tokRouterEntitlements?.status === "active") return FREE;
   if (tokRouterEntitlements?.status === "inactive") return FREE;
   const edition = editionFromLicense(license);
   return edition === "team" ? TEAM : edition === "pro" ? PRO : FREE;

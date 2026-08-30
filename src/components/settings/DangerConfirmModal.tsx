@@ -1,3 +1,6 @@
+import { useId } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+
 interface Props {
   title: string;
   message: string;
@@ -24,11 +27,14 @@ export default function DangerConfirmModal({
   onConfirm,
   onCancel,
 }: Props) {
+  const dialogRef = useDialogFocus(true, onCancel);
+  const titleId = useId();
   return (
     <div
       className="modal-overlay"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onClick={onCancel}
       // Toujours au-dessus du panneau Paramètres qui l'a ouverte : les deux
       // partagent la classe `.modal-overlay` (même z-index de base), et
@@ -37,10 +43,10 @@ export default function DangerConfirmModal({
       // explicitement un z-index supérieur plutôt que d'en dépendre.
       style={{ zIndex: 60 }}
     >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="modal" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span className="badge badge-danger">Action sensible</span>
-          <h3>{title}</h3>
+          <h3 id={titleId}>{title}</h3>
         </div>
         <div className="modal-body">
           <p style={{ whiteSpace: "pre-line", margin: 0 }}>{message}</p>

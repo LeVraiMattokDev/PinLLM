@@ -20,6 +20,13 @@ export default function ProvidersTab() {
           .getTokRouterEntitlements()
           .then(setTokRouterEntitlements)
           .catch(() => {});
+      } else {
+        setTokRouterEntitlements({
+          status: "missingKey",
+          featureCodes: [],
+          checkedAt: Date.now(),
+          message: "Connecte une clé TokRouter pour synchroniser les droits.",
+        });
       }
       void api
         .listAvailableModels()

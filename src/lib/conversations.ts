@@ -39,6 +39,7 @@ export async function openConversation(id: string): Promise<void> {
   }
   store.setModel(conversation.model);
   store.setMode(conversation.mode);
+  store.setProductArea(conversation.mode === "work" ? "pincode" : "chat");
 }
 
 export async function deleteConversation(id: string): Promise<void> {

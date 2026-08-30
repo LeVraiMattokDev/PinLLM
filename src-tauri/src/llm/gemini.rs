@@ -138,7 +138,8 @@ fn parse_parts(parts: &[serde_json::Value]) -> (String, String, Vec<ToolCall>) {
         }
         if part.get("functionCall").is_some() {
             let fc = &part["functionCall"];
-            let id = fc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("call_{}", i));
+            let id =
+                fc["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| super::synthetic_tool_call_id(i));
             // `thoughtSignature` est un champ frère de `functionCall` sur la
             // *part*, pas imbriqué dedans (voir doc citée plus haut) — et
             // seul le premier appel d'un tour parallèle en porte un.
@@ -225,6 +226,36 @@ pub async fn chat_completion(
     })
 }
 
+fn consume_stream_event(
+    event: &str,
+    content: &mut String,
+    reasoning: &mut String,
+    stop_reason: &mut String,
+    usage: &mut Option<Usage>,
+    on_delta: &StreamCallback,
+) {
+    for line in event.lines().filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:")) {
+        let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        if let Some(parts) = payload["candidates"][0]["content"]["parts"].as_array() {
+            let (text, thought, _) = parse_parts(parts);
+            if !text.is_empty() {
+                on_delta(text.clone());
+                content.push_str(&text);
+            }
+            reasoning.push_str(&thought);
+        }
+        if payload["candidates"][0]["finishReason"].as_str() == Some("MAX_TOKENS") {
+            *stop_reason = "length".to_string();
+        }
+        if let Some(value) = payload.get("usageMetadata") {
+            *usage = Some(Usage {
+                input_tokens: value["promptTokenCount"].as_u64().unwrap_or(0) as u32,
+                output_tokens: value["candidatesTokenCount"].as_u64().unwrap_or(0) as u32,
+            });
+        }
+    }
+}
+
 pub async fn chat_completion_stream(
     client: &reqwest::Client,
     base_url: &str,
@@ -255,7 +286,7 @@ pub async fn chat_completion_stream(
             truncate_body_for_error(message)
         )));
     }
-    let mut buffer = String::new();
+    let mut buffer = super::SseBuffer::default();
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut stop_reason = "stop".to_string();
@@ -266,31 +297,19 @@ pub async fn chat_completion_stream(
         if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
             return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
         }
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(boundary) = buffer.find("\n\n") {
-            let event = buffer[..boundary].to_string();
-            buffer.drain(..boundary + 2);
-            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
-                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-                if let Some(parts) = payload["candidates"][0]["content"]["parts"].as_array() {
-                    let (text, thought, _) = parse_parts(parts);
-                    if !text.is_empty() {
-                        on_delta(text.clone());
-                        content.push_str(&text);
-                    }
-                    reasoning.push_str(&thought);
-                }
-                if payload["candidates"][0]["finishReason"].as_str() == Some("MAX_TOKENS") {
-                    stop_reason = "length".to_string();
-                }
-                if let Some(value) = payload.get("usageMetadata") {
-                    usage = Some(Usage {
-                        input_tokens: value["promptTokenCount"].as_u64().unwrap_or(0) as u32,
-                        output_tokens: value["candidatesTokenCount"].as_u64().unwrap_or(0) as u32,
-                    });
-                }
-            }
+        for event in buffer.push(&chunk)? {
+            consume_stream_event(
+                &event,
+                &mut content,
+                &mut reasoning,
+                &mut stop_reason,
+                &mut usage,
+                &on_delta,
+            );
         }
+    }
+    for event in buffer.finish()? {
+        consume_stream_event(&event, &mut content, &mut reasoning, &mut stop_reason, &mut usage, &on_delta);
     }
     Ok(ChatResponse {
         content: (!content.is_empty()).then_some(content),

@@ -41,6 +41,9 @@ export default function App() {
   const setTokRouterEntitlements = usePinLLMStore((s) => s.setTokRouterEntitlements);
   const mode = usePinLLMStore((s) => s.mode);
   const productArea = usePinLLMStore((s) => s.productArea);
+  const tokRouterConfigured = usePinLLMStore(
+    (s) => s.apiKeyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false
+  );
 
   const license = usePinLLMStore((s) => s.license);
   const licenseLoading = usePinLLMStore((s) => s.licenseLoading);
@@ -93,6 +96,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!tokRouterConfigured) return;
+    let cancelled = false;
+    const refresh = () => {
+      void api
+        .getTokRouterEntitlements()
+        .then((result) => {
+          if (cancelled) return;
+          const current = usePinLLMStore.getState().tokRouterEntitlements;
+          const keepCurrent =
+            result.status === "unavailable" &&
+            current?.status === "active" &&
+            !!current.expiresAt &&
+            current.expiresAt > Date.now();
+          if (!keepCurrent) setTokRouterEntitlements(result);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [setTokRouterEntitlements, tokRouterConfigured]);
+
+  useEffect(() => {
     void (async () => {
       try {
         const settings = await api.getSettings();
@@ -125,12 +154,7 @@ export default function App() {
           .listApiKeyStatus()
           .then((statuses) => {
             setApiKeyStatus(statuses);
-            if (statuses.some((item) => item.provider === "tokrouter" && item.configured)) {
-              void api
-                .getTokRouterEntitlements()
-                .then(setTokRouterEntitlements)
-                .catch(() => {});
-            } else {
+            if (!statuses.some((item) => item.provider === "tokrouter" && item.configured)) {
               setTokRouterEntitlements({
                 status: "missingKey",
                 featureCodes: [],

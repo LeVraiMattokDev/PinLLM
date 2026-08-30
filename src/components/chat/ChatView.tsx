@@ -6,6 +6,7 @@ import type { ModelInfo } from "@/types";
 import MessageBubble from "./MessageBubble";
 import ChatInput from "./ChatInput";
 import ContextDebugger from "./ContextDebugger";
+import { featuresForEntitlements } from "@/lib/features";
 
 export default function ChatView() {
   const messages = usePinLLMStore((state) => state.messages);
@@ -25,6 +26,9 @@ export default function ChatView() {
   const setRoutingProfile = usePinLLMStore((state) => state.setRoutingProfile);
   const qualityTarget = usePinLLMStore((state) => state.productData.budgetPolicy.minimumQualityTarget);
   const lastContextCompression = usePinLLMStore((state) => state.lastContextCompression);
+  const license = usePinLLMStore((state) => state.license);
+  const tokRouterEntitlements = usePinLLMStore((state) => state.tokRouterEntitlements);
+  const canDebugContext = featuresForEntitlements(license, tokRouterEntitlements).has("contextDebugger");
   const endRef = useRef<HTMLDivElement>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [contextOpen, setContextOpen] = useState(false);
@@ -36,7 +40,8 @@ export default function ChatView() {
   );
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
   }, [visible.length, agentRunning]);
 
   useEffect(() => {
@@ -61,10 +66,10 @@ export default function ChatView() {
     : currentAction
       ? currentAction.summary
       : mode === "chat"
-        ? "Reflexion du modele"
+        ? "Réflexion du modèle"
         : mode === "compare"
           ? "Council en cours"
-          : "Analyse du repository et preparation de la prochaine etape";
+          : "Analyse du dépôt et préparation de la prochaine étape";
 
   function applyCouncilPreset(preset: "quick" | "expert" | "code") {
     const eligible = availableModels.filter((item) => (item.qualityScore ?? 0) >= qualityTarget);
@@ -121,58 +126,72 @@ export default function ChatView() {
     <div className="chat-panel">
       <div className="chat-context-bar">
         <div>
-          <button type="button" onClick={() => setContextOpen(true)}>
-            View Context
-          </button>
+          {canDebugContext && (
+            <button type="button" onClick={() => setContextOpen(true)}>
+              Voir le contexte
+            </button>
+          )}
           <span>
-            {mode === "work" ? "PinCode environment" : mode === "compare" ? "Council mode" : "Universal chat"}
+            {mode === "work"
+              ? "Environnement PinCode"
+              : mode === "compare"
+                ? "Mode Council"
+                : "Chat universel"}
           </span>
-          {lastContextCompression && lastContextCompression.savedTokens > 0 && (
+          {canDebugContext && lastContextCompression && lastContextCompression.savedTokens > 0 && (
             <button type="button" className="context-optimized" onClick={() => setContextOpen(true)}>
-              Context optimized · saved {lastContextCompression.savedTokens.toLocaleString()} tokens
+              Contexte optimisé · {lastContextCompression.savedTokens.toLocaleString()} tokens économisés
             </button>
           )}
         </div>
         {mode === "compare" && (
           <div className="council-presets">
             <button type="button" onClick={() => applyCouncilPreset("quick")}>
-              Quick Council
+              Council rapide
             </button>
             <button type="button" onClick={() => applyCouncilPreset("expert")}>
-              Expert Council
+              Council expert
             </button>
             <button type="button" onClick={() => applyCouncilPreset("code")}>
-              Code Review
+              Revue de code
             </button>
             <span>
-              {councilTargets.length} models · estimated{" "}
-              {councilEstimate > 0 ? `$${councilEstimate.toFixed(3)}` : "cost unknown"}
+              {councilTargets.length} modèles · estimation{" "}
+              {councilEstimate > 0 ? `$${councilEstimate.toFixed(3)}` : "coût inconnu"}
             </span>
           </div>
         )}
       </div>
 
-      <div className={`chat-messages ${mode === "compare" ? "council-messages" : ""}`}>
+      <div
+        className={`chat-messages ${mode === "compare" ? "council-messages" : ""}`}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-busy={agentRunning}
+      >
         {visible.length === 0 ? (
           <div className="chat-empty">
             <h2>
               {mode === "compare"
-                ? "Start a Council"
+                ? "Démarrer un Council"
                 : mode === "work"
-                  ? "Ask PinCode"
-                  : "How can PinLLM help?"}
+                  ? "Demander à PinCode"
+                  : "Comment PinLLM peut-il vous aider ?"}
             </h2>
             <p>
               {mode === "compare"
-                ? "Choisis un preset, verifie le cout estime, puis envoie la meme question a plusieurs modeles independants."
+                ? "Choisis un préréglage, vérifie le coût estimé, puis envoie la même question à plusieurs modèles indépendants."
                 : mode === "chat"
-                  ? "Auto Model analyse la tache, le contexte, les capacites et ton budget avant chaque reponse."
+                  ? "Auto Model analyse la tâche, le contexte, les capacités et ton budget avant chaque réponse."
                   : autoApproveWork
-                    ? "Decris le resultat attendu. Les actions fichier sont automatiques, les commandes shell gardent leur politique separee."
-                    : "Decris le resultat attendu. PinCode explorera le repository et presentera les actions sensibles avant execution."}
+                    ? "Décris le résultat attendu. Les actions fichier sont automatiques, les commandes shell gardent leur politique séparée."
+                    : "Décris le résultat attendu. PinCode explorera le dépôt et présentera les actions sensibles avant exécution."}
             </p>
             {mode === "work" && autoApproveWork && (
-              <p className="field-hint auto-approve-banner">Mode automatique fichier actif dans Settings.</p>
+              <p className="field-hint auto-approve-banner">
+                Mode automatique des fichiers actif dans les paramètres.
+              </p>
             )}
           </div>
         ) : (
@@ -183,19 +202,19 @@ export default function ChatView() {
       </div>
 
       {agentRunning && (
-        <div className="agent-status">
+        <div className="agent-status" role="status" aria-live="polite">
           <span className="spinner" />
           <span className="agent-status-copy">
             <strong>{statusLabel}</strong>
             <span className="agent-status-meta">
               {provider} / {model} · {elapsedSeconds} s
-              {elapsedSeconds >= 30 ? " · requete toujours active" : ""}
+              {elapsedSeconds >= 30 ? " · requête toujours active" : ""}
             </span>
           </span>
         </div>
       )}
       <ChatInput />
-      {contextOpen && <ContextDebugger onClose={() => setContextOpen(false)} />}
+      {contextOpen && canDebugContext && <ContextDebugger onClose={() => setContextOpen(false)} />}
     </div>
   );
 }

@@ -6,16 +6,17 @@ import { errorMessage } from "@/types";
 import BudgetIndicator from "./BudgetIndicator";
 import pinLlmLogo from "@/assets/pinllm-logo.png";
 import { IconChat, IconFolder, IconHistory, IconSettings, IconStats, IconWork } from "@/components/icons";
+import { featuresForEntitlements } from "@/lib/features";
 
 const ROUTING_OPTIONS = [
   { id: "auto", label: "Auto", hint: "TokRouter choisit" },
-  { id: "fast", label: "Fast", hint: "Réponse rapide" },
-  { id: "balanced", label: "Balanced", hint: "Qualité et coût" },
-  { id: "best", label: "Best", hint: "Qualité maximale" },
-  { id: "cheap", label: "Cheap", hint: "Coût minimal" },
+  { id: "fast", label: "Rapide", hint: "Réponse rapide" },
+  { id: "balanced", label: "Équilibré", hint: "Qualité et coût" },
+  { id: "best", label: "Meilleur", hint: "Qualité maximale" },
+  { id: "cheap", label: "Économique", hint: "Coût minimal" },
   { id: "code", label: "Code", hint: "Développement" },
-  { id: "research", label: "Research", hint: "Analyse longue" },
-  { id: "manual", label: "Advanced / Manual", hint: "Modèle imposé" },
+  { id: "research", label: "Recherche", hint: "Analyse longue" },
+  { id: "manual", label: "Manuel", hint: "Modèle imposé" },
 ] as const;
 
 export default function TitleBar() {
@@ -46,6 +47,14 @@ export default function TitleBar() {
     (s) => s.apiKeyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false
   );
   const tokRouterEntitlements = usePinLLMStore((s) => s.tokRouterEntitlements);
+  const license = usePinLLMStore((s) => s.license);
+  const features = featuresForEntitlements(license, tokRouterEntitlements);
+  const canUsePinCode = features.has("pinCode");
+  const canUseCouncil = features.has("council");
+  const canUseAutoRouting = features.has("tokRouterAuto");
+  const routingOptions = canUseAutoRouting
+    ? ROUTING_OPTIONS
+    : ROUTING_OPTIONS.filter((option) => option.id === "manual");
 
   const setSettingsOpen = usePinLLMStore((s) => s.setSettingsOpen);
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
@@ -94,6 +103,26 @@ export default function TitleBar() {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [providerMenuOpen, modelMenuOpen, routingMenuOpen]);
+
+  useEffect(() => {
+    if (mode === "work" && !canUsePinCode) {
+      setMode("chat");
+      setProductArea("chat");
+    } else if (mode === "compare" && !canUseCouncil) {
+      setMode("chat");
+      setProductArea("chat");
+    }
+    if (!canUseAutoRouting && routingProfile !== "manual") setRoutingProfile("manual");
+  }, [
+    canUseAutoRouting,
+    canUseCouncil,
+    canUsePinCode,
+    mode,
+    routingProfile,
+    setMode,
+    setProductArea,
+    setRoutingProfile,
+  ]);
 
   // Extrait de l'effet pour être ré-appelable depuis le bouton "Réessayer"
   // (voir le champ modèle plus bas) sans dupliquer la logique.
@@ -178,8 +207,8 @@ export default function TitleBar() {
               Changer
             </button>
             {workspaceError && (
-              <span className="titlebar-workspace-error" title={workspaceError}>
-                ⚠
+              <span className="titlebar-workspace-error" role="alert">
+                Impossible de changer de dossier : {workspaceError}
               </span>
             )}
           </div>
@@ -191,6 +220,7 @@ export default function TitleBar() {
       <div className="mode-toggle">
         <button
           className={mode === "chat" ? "active" : ""}
+          aria-pressed={mode === "chat"}
           onClick={() => {
             setMode("chat");
             setProductArea("chat");
@@ -202,22 +232,26 @@ export default function TitleBar() {
         </button>
         <button
           className={mode === "work" ? "active" : ""}
+          aria-pressed={mode === "work"}
           onClick={() => {
             setMode("work");
             setProductArea("pincode");
           }}
-          disabled={agentRunning}
+          disabled={agentRunning || !canUsePinCode}
+          title={!canUsePinCode ? "Disponible avec le droit PinCode" : undefined}
         >
           <IconWork width={13} height={13} />
           PinCode
         </button>
         <button
           className={mode === "compare" ? "active" : ""}
+          aria-pressed={mode === "compare"}
           onClick={() => {
             setMode("compare");
             setProductArea("chat");
           }}
-          disabled={agentRunning}
+          disabled={agentRunning || !canUseCouncil}
+          title={!canUseCouncil ? "Disponible avec le droit Council" : undefined}
         >
           <IconChat width={13} height={13} />
           Council
@@ -236,13 +270,13 @@ export default function TitleBar() {
           disabled={agentRunning}
           onClick={() => setRoutingMenuOpen((open) => !open)}
         >
-          <span className="routing-profile-kicker">MODEL</span>
-          <strong>{ROUTING_OPTIONS.find((option) => option.id === routingProfile)?.label ?? "Auto"}</strong>
+          <span className="routing-profile-kicker">MODÈLE</span>
+          <strong>{routingOptions.find((option) => option.id === routingProfile)?.label ?? "Manuel"}</strong>
           <span className="routing-profile-chevron" aria-hidden="true" />
         </button>
         {routingMenuOpen && (
           <div className="routing-profile-menu" role="listbox" aria-label="Profil de routing">
-            {ROUTING_OPTIONS.map((option) => (
+            {routingOptions.map((option) => (
               <button
                 type="button"
                 key={option.id}
@@ -268,12 +302,12 @@ export default function TitleBar() {
           <span className="auto-dot" />
           <span>
             {availableModelsLoading
-              ? "Discovering models"
+              ? "Détection des modèles"
               : lastRoutingDecision
                 ? `${lastRoutingDecision.label} · ${lastRoutingDecision.confidence}%`
                 : tokRouterConfigured
-                  ? `TokRouter ${tokRouterEntitlements?.edition ?? "API connected"}`
-                  : "Auto local · connect TokRouter"}
+                  ? `TokRouter ${tokRouterEntitlements?.edition ?? "API connectée"}`
+                  : "Auto local · connecter TokRouter"}
           </span>
         </div>
       )}

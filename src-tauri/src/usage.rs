@@ -124,14 +124,15 @@ pub fn record_model_usage(
     model: &str,
     usage: Option<&Usage>,
 ) -> AppResult<()> {
-    let Some(usage) = usage else { return Ok(()) };
     let _guard = usage_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = load(app)?;
     let bucket = log.entry(today_key()).or_default();
     let entry = bucket.models.entry(format!("{provider}:{model}")).or_default();
     entry.requests += 1;
-    entry.input_tokens += usage.input_tokens as u64;
-    entry.output_tokens += usage.output_tokens as u64;
+    if let Some(usage) = usage {
+        entry.input_tokens += usage.input_tokens as u64;
+        entry.output_tokens += usage.output_tokens as u64;
+    }
     save(app, &log)
 }
 

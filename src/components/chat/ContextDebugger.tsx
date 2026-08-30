@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { usePinLLMStore } from "@/lib/store";
 import { TOOL_SPECS } from "@/llm/tools";
 import type { ContextCategory } from "@/types";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 
 function tokens(value: string): number {
   return Math.ceil(value.length / 4);
@@ -15,6 +16,7 @@ function redact(value: string): string {
 }
 
 export default function ContextDebugger({ onClose }: { onClose: () => void }) {
+  const dialogRef = useDialogFocus(true, onClose);
   const messages = usePinLLMStore((state) => state.messages);
   const soul = usePinLLMStore((state) => state.soul);
   const memory = usePinLLMStore((state) => state.memory);
@@ -117,11 +119,19 @@ export default function ContextDebugger({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="modal-overlay context-debugger-overlay" onClick={onClose}>
-      <div className="modal modal-lg context-debugger" onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal modal-lg context-debugger"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="context-debugger-title"
+        tabIndex={-1}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
             <span className="product-eyebrow">Context Debugger</span>
-            <h3>Ce qui sera envoye au modele</h3>
+            <h3 id="context-debugger-title">Ce qui sera envoyé au modèle</h3>
           </div>
         </div>
         <div className="context-total">
@@ -133,32 +143,35 @@ export default function ContextDebugger({ onClose }: { onClose: () => void }) {
                 : "Limite de contexte inconnue"}
             </span>
           </div>
-          <div className="budget-progress">
+          <div
+            className="budget-progress"
+            role="progressbar"
+            aria-label="Contexte utilisé"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(usedPct ?? 0)}
+          >
             <span style={{ width: `${usedPct ?? 0}%` }} />
           </div>
         </div>
         <div className="context-category-list">
           {categories.map((category) => (
-            <details key={category.id} className={category.enabled ? "" : "disabled"}>
-              <summary>
-                <span>{category.label}</span>
-                <strong>{category.tokens.toLocaleString()} tokens</strong>
-                {category.id !== "prompt" &&
-                  category.id !== "compression" &&
-                  !(mode === "work" && category.id === "system") && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        setEnabled(category.id, !category.enabled);
-                      }}
-                    >
-                      {category.enabled ? "Desactiver" : "Activer"}
-                    </button>
-                  )}
-              </summary>
-              <pre>{redact(category.preview || "Aucun contenu")}</pre>
-            </details>
+            <div key={category.id} className={`context-category ${category.enabled ? "" : "disabled"}`}>
+              <details>
+                <summary>
+                  <span>{category.label}</span>
+                  <strong>{category.tokens.toLocaleString()} tokens</strong>
+                </summary>
+                <pre>{redact(category.preview || "Aucun contenu")}</pre>
+              </details>
+              {category.id !== "prompt" &&
+                category.id !== "compression" &&
+                !(mode === "work" && category.id === "system") && (
+                  <button type="button" onClick={() => setEnabled(category.id, !category.enabled)}>
+                    {category.enabled ? "Désactiver" : "Activer"}
+                  </button>
+                )}
+            </div>
           ))}
         </div>
         <div className="security-note">
