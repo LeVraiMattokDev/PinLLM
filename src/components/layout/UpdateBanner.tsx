@@ -11,16 +11,32 @@ export default function UpdateBanner() {
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const downloadStarted = useRef(false);
+  // `update` lu depuis l'intervalle de sondage sans le relancer à chaque
+  // changement d'état : `setInterval` capturerait sinon un `update` figé au
+  // premier rendu.
+  const current = useRef<Update | null>(null);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let cancelled = false;
 
     const poll = () => {
+      // Une mise à jour déjà retenue n'est jamais remplacée : `check()` alloue
+      // un nouvel objet `Update` à chaque appel, et écraser celui dont le
+      // téléchargement est terminé laisserait la bannière proposer
+      // « Redémarrer pour installer » pour un paquet jamais téléchargé.
+      if (current.current) return;
       void check()
         .then((result) => {
-          if (!cancelled && result) setUpdate(result);
+          if (!result) return;
+          // Démonté (ou course entre deux sondages) : on ferme la ressource
+          // Tauri au lieu de la laisser vivre jusqu'à la fermeture de l'appli.
+          if (cancelled || current.current) {
+            void result.close().catch(() => {});
+            return;
+          }
+          current.current = result;
+          setUpdate(result);
         })
         .catch(() => {});
     };
@@ -34,8 +50,8 @@ export default function UpdateBanner() {
   }, []);
 
   useEffect(() => {
-    if (!update || downloadStarted.current) return;
-    downloadStarted.current = true;
+    if (!update) return;
+    let abandoned = false;
     let downloaded = 0;
     let total = 0;
     void update
@@ -46,11 +62,15 @@ export default function UpdateBanner() {
           setProgress(total ? Math.round((downloaded * 100) / total) : 0);
         }
       })
-      .then(() => setReady(true))
+      .then(() => {
+        if (!abandoned) setReady(true);
+      })
       .catch((cause) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
-        downloadStarted.current = false;
+        if (!abandoned) setError(cause instanceof Error ? cause.message : String(cause));
       });
+    return () => {
+      abandoned = true;
+    };
   }, [update]);
 
   if (!update) return null;
@@ -68,6 +88,19 @@ export default function UpdateBanner() {
     }
   }
 
+  // Repousser libère la ressource et réarme le sondage : la mise à jour sera
+  // reproposée au prochain passage, re-téléchargée depuis un état propre
+  // plutôt que réaffichée « prête » avec un paquet abandonné.
+  function dismiss() {
+    const pending = update;
+    current.current = null;
+    setUpdate(null);
+    setReady(false);
+    setProgress(0);
+    setError(null);
+    void pending?.close().catch(() => {});
+  }
+
   return (
     <div className="boot-error-banner update-banner">
       <span>
@@ -77,7 +110,7 @@ export default function UpdateBanner() {
       <button className="btn btn-sm btn-primary" disabled={!ready || installing} onClick={() => void install()}>
         {installing ? "Installation…" : ready ? "Redémarrer pour installer" : `Téléchargement ${progress}%`}
       </button>
-      <button className="btn btn-sm btn-ghost" onClick={() => setUpdate(null)}>
+      <button className="btn btn-sm btn-ghost" onClick={dismiss}>
         Plus tard
       </button>
     </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { editionFromLicense, featuresForEntitlements, hasFeature } from "./features";
+import { PRODUCT_FEATURES, editionFromLicense, featuresForEntitlements, hasFeature } from "./features";
 
 describe("centralized product entitlements", () => {
   it("maps a valid legacy license to Pro without component-specific checks", () => {
@@ -38,6 +38,17 @@ describe("centralized product entitlements", () => {
     );
     expect(inactive.has("pinCode")).toBe(false);
     expect(inactive.has("manualModels")).toBe(true);
+  });
+
+  it("honours every code of the shared vocabulary, so a new feature is never silently dropped", () => {
+    // Régression : la liste filtrant les codes reçus était écrite une seconde
+    // fois à la main. Un code ajouté au vocabulaire mais oublié dans ce filtre
+    // aurait été ignoré alors même que TokRouter l'a signé.
+    const granted = featuresForEntitlements(
+      { state: "valid" },
+      { status: "active", edition: "team", featureCodes: [...PRODUCT_FEATURES], checkedAt: Date.now() }
+    );
+    expect(granted.size).toBe(PRODUCT_FEATURES.length);
   });
 
   it("treats expired or empty signed grants as Free instead of inferring Pro rights", () => {

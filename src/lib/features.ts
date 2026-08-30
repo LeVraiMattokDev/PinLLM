@@ -1,23 +1,34 @@
 import type { LicenseStatus, TokRouterEntitlements } from "@/types";
 
 export type Edition = "free" | "pro" | "team";
-export type ProductFeature =
-  | "manualModels"
-  | "tokRouterAuto"
-  | "pinCode"
-  | "council"
-  | "advancedVault"
-  | "smartCompression"
-  | "contextDebugger"
-  | "replayCompareMerge"
-  | "mcp"
-  | "skills"
-  | "localModels"
-  | "advancedAnalytics"
-  | "sharedWorkspaces"
-  | "roles"
-  | "sharedBudgets"
-  | "auditLogs";
+
+/**
+ * Vocabulaire de droits partagé avec TokRouter (`PINLLM_FEATURE_CODES` côté
+ * serveur). Source unique : le type `ProductFeature` en est dérivé, et
+ * `featuresForEntitlements` filtre les codes reçus contre cette même liste —
+ * une seconde liste écrite à la main divergerait au premier code ajouté, et
+ * un droit pourtant signé serait alors silencieusement ignoré.
+ */
+export const PRODUCT_FEATURES = [
+  "manualModels",
+  "tokRouterAuto",
+  "pinCode",
+  "council",
+  "advancedVault",
+  "smartCompression",
+  "contextDebugger",
+  "replayCompareMerge",
+  "mcp",
+  "skills",
+  "localModels",
+  "advancedAnalytics",
+  "sharedWorkspaces",
+  "roles",
+  "sharedBudgets",
+  "auditLogs",
+] as const;
+
+export type ProductFeature = (typeof PRODUCT_FEATURES)[number];
 
 const FREE = new Set<ProductFeature>(["manualModels", "localModels"]);
 const PRO = new Set<ProductFeature>([
@@ -58,24 +69,7 @@ export function featuresForEntitlements(
     (!tokRouterEntitlements.expiresAt || tokRouterEntitlements.expiresAt > Date.now())
   ) {
     const requested = tokRouterEntitlements.featureCodes.filter((feature): feature is ProductFeature =>
-      [
-        "manualModels",
-        "tokRouterAuto",
-        "pinCode",
-        "council",
-        "advancedVault",
-        "smartCompression",
-        "contextDebugger",
-        "replayCompareMerge",
-        "mcp",
-        "skills",
-        "localModels",
-        "advancedAnalytics",
-        "sharedWorkspaces",
-        "roles",
-        "sharedBudgets",
-        "auditLogs",
-      ].includes(feature)
+      (PRODUCT_FEATURES as readonly string[]).includes(feature)
     );
     // Le contrat signé est autoritaire. Une liste vide signifie qu'aucune
     // fonction commerciale n'est accordée, pas qu'il faut reconstruire un

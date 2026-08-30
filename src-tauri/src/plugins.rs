@@ -96,6 +96,30 @@ fn safe_id(value: &str) -> bool {
         && value.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
 }
 
+/// Résout le module WASM déclaré par un manifeste, en garantissant qu'il reste
+/// dans le dossier du plugin.
+///
+/// `plugin_dir.join(entry)` suivi de `starts_with(plugin_dir)` ne suffit PAS :
+/// `Path::starts_with` compare composant par composant sans normaliser, donc
+/// `<plugin>/../../autre.wasm` commence bel et bien par `<plugin>` et passait
+/// le contrôle — un manifeste pouvait ainsi faire exécuter n'importe quel
+/// module de la machine, hors du dossier que l'utilisateur a installé et
+/// inspecté. On canonicalise donc réellement les deux côtés avant de comparer,
+/// même logique que `workspace::resolve_in_workspace`.
+fn resolve_plugin_entry(plugin_dir: &Path, entry: &str) -> AppResult<PathBuf> {
+    let invalid = || AppError::InvalidPath("module WASM invalide".to_string());
+    // Un `entry` absolu remplacerait entièrement le chemin joint.
+    if entry.trim().is_empty() || Path::new(entry).is_absolute() {
+        return Err(invalid());
+    }
+    let base = dunce::canonicalize(plugin_dir).map_err(|_| invalid())?;
+    let module = dunce::canonicalize(base.join(entry)).map_err(|_| invalid())?;
+    if !module.starts_with(&base) || !module.is_file() {
+        return Err(invalid());
+    }
+    Ok(module)
+}
+
 fn load_manifest(path: &Path) -> AppResult<Manifest> {
     toml::from_str(&std::fs::read_to_string(path)?)
         .map_err(|error| AppError::Validation(format!("manifest plugin invalide: {error}")))
@@ -191,10 +215,7 @@ pub async fn execute(
                 .entry
                 .as_deref()
                 .ok_or_else(|| AppError::Validation("entry WASM manquant".to_string()))?;
-            let module = plugin_dir.join(entry);
-            if !module.starts_with(&plugin_dir) || !module.is_file() {
-                return Err(AppError::InvalidPath("module WASM invalide".to_string()));
-            }
+            let module = resolve_plugin_entry(&plugin_dir, entry)?;
             let mut command = Command::new("wasmtime");
             command.arg(module).arg(&tool.name).arg(serde_json::to_string(&args)?);
             command
@@ -267,6 +288,23 @@ mod tests {
         assert!(safe_id("git-tools"));
         assert!(!safe_id("../evil"));
         assert!(!safe_id("a/b"));
+    }
+
+    #[test]
+    fn wasm_entry_cannot_escape_the_plugin_directory() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let plugin_dir = sandbox.path().join("plugins").join("demo");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(plugin_dir.join("tool.wasm"), b"\0asm").unwrap();
+        // Module réel, hors du dossier du plugin : la cible que `..` visait.
+        std::fs::write(sandbox.path().join("outside.wasm"), b"\0asm").unwrap();
+
+        assert!(resolve_plugin_entry(&plugin_dir, "tool.wasm").is_ok());
+        // Régression : `starts_with` lexical acceptait ce chemin, parce que
+        // `<plugin>/..` commence littéralement par `<plugin>`.
+        assert!(resolve_plugin_entry(&plugin_dir, "../../outside.wasm").is_err());
+        assert!(resolve_plugin_entry(&plugin_dir, "").is_err());
+        assert!(resolve_plugin_entry(&plugin_dir, "manquant.wasm").is_err());
     }
 
     #[test]
