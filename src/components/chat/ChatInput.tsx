@@ -60,9 +60,12 @@ export default function ChatInput() {
       setAttachmentError("Le total des pièces jointes ne peut pas dépasser 30 Mo.");
       return;
     }
-    if (provider?.kind === "openAiCompatible" && selected.some((file) => file.type === "application/pdf")) {
+    if (
+      selected.some((file) => file.type === "application/pdf") &&
+      (routingProfile !== "manual" || provider?.kind === "openAiCompatible")
+    ) {
       setAttachmentError(
-        "Les PDF sont pris en charge directement avec Anthropic et Gemini. Choisis l'un de ces fournisseurs ou joins une version texte."
+        "Pour joindre un PDF sans perte de contenu, passe en mode Manuel puis choisis Anthropic ou Gemini, ou joins une version texte."
       );
       return;
     }
@@ -135,6 +138,7 @@ export default function ChatInput() {
           </div>
         )}
         <textarea
+          aria-label={mode === "work" ? "Message pour PinCode" : "Message pour PinLLM"}
           ref={taRef}
           rows={1}
           placeholder={

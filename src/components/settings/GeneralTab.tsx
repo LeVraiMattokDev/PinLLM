@@ -33,6 +33,7 @@ export default function GeneralTab({ settings, onChange, onReplayOnboarding }: P
           <div className="setting-row-hint">Chat, Work ou Comparer plusieurs modèles en parallèle.</div>
         </div>
         <select
+          aria-label="Mode par défaut au lancement"
           className="select-inline"
           value={settings.defaultMode ?? "work"}
           onChange={(e) => onChange({ defaultMode: e.target.value as AppSettings["defaultMode"] })}

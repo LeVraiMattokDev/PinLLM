@@ -17,6 +17,7 @@ import type {
   ProviderKeyStatus,
   Soul,
   RoutingDecision,
+  TokRouterEntitlements,
   UsageStats,
   WorkspaceInfo,
   WriteResult,
@@ -125,6 +126,17 @@ const MOCK_PROVIDERS: ProviderInfo[] = [
       "Modèles au suffixe « :free » utilisables gratuitement sans carte bancaire — 20 req/min, 50 req/jour (1000/jour à vie après un premier achat de 10 $ de crédits).",
   },
   {
+    id: "tokrouter",
+    name: "TokRouter",
+    kind: "openAiCompatible",
+    baseUrl: "https://tokrouter.mattok.ch/api/v1",
+    baseUrlConfigurable: false,
+    apiKeyRequired: true,
+    oauthAvailable: false,
+    docsUrl: "https://tokrouter.mattok.ch/docs/connecter-api",
+    hasSignupUrl: true,
+  },
+  {
     id: "cohere",
     name: "Cohere",
     kind: "openAiCompatible",
@@ -214,6 +226,10 @@ const MOCK_MODELS: Record<string, ModelInfo[]> = {
   google: [
     { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
     { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  ],
+  tokrouter: [
+    { id: "openai/gpt-4o-mini", label: "GPT-4o mini via TokRouter" },
+    { id: "anthropic/claude-sonnet", label: "Claude Sonnet via TokRouter" },
   ],
   cohere: [
     { id: "command-a-03-2025", label: "Command A" },
@@ -573,7 +589,8 @@ export const mockApi: PinLLMApi = {
       model.isLocal
         ? 0
         : model.inputCostPer1m !== undefined && model.outputCostPer1m !== undefined
-          ? (request.contextTokens / 1_000_000) * model.inputCostPer1m + (1_200 / 1_000_000) * model.outputCostPer1m
+          ? (request.contextTokens / 1_000_000) * model.inputCostPer1m +
+            (1_200 / 1_000_000) * model.outputCostPer1m
           : undefined;
     const ranked = [...candidates].sort((left, right) => {
       const qualityPenaltyLeft = Math.max(0, request.minimumQualityTarget - (left.qualityScore ?? 0)) * 100;
@@ -733,6 +750,38 @@ export const mockApi: PinLLMApi = {
   async deactivateLicense() {
     await delay(60);
     mockLicense = { state: "none" };
+  },
+  async getTokRouterEntitlements() {
+    const connected = localStorage.getItem("pinllm-mock-key-tokrouter") === "1";
+    return {
+      status: connected ? "active" : "missingKey",
+      edition: connected ? "pro" : undefined,
+      featureCodes: connected
+        ? [
+            "tokRouterAuto",
+            "pinCode",
+            "council",
+            "advancedVault",
+            "smartCompression",
+            "contextDebugger",
+            "replayCompareMerge",
+            "mcp",
+            "skills",
+            "advancedAnalytics",
+          ]
+        : [],
+      checkedAt: Date.now(),
+      message: connected ? undefined : "Connecte une clé TokRouter pour synchroniser les droits.",
+    } satisfies TokRouterEntitlements;
+  },
+  async getTokRouterToolPermission(_action) {
+    const connected = localStorage.getItem("pinllm-mock-key-tokrouter") === "1";
+    return {
+      allowed: connected,
+      checkedAt: Date.now(),
+      expiresAt: Date.now() + 5 * 60_000,
+      reasonCode: connected ? "allowed" : "missing_key",
+    };
   },
 
   async getAppVersion() {

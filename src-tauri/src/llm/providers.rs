@@ -187,6 +187,18 @@ pub const PROVIDERS: &[ProviderDefinition] = &[
         ),
     },
     ProviderDefinition {
+        id: "tokrouter",
+        name: "TokRouter",
+        kind: ProviderKind::OpenAiCompatible,
+        default_base_url: "https://tokrouter.mattok.ch/api/v1",
+        base_url_configurable: false,
+        api_key_required: true,
+        oauth: None,
+        docs_url: "https://tokrouter.mattok.ch/docs/connecter-api",
+        signup_url: Some("https://tokrouter.mattok.ch"),
+        free_tier_note: None,
+    },
+    ProviderDefinition {
         id: "cohere",
         name: "Cohere",
         kind: ProviderKind::OpenAiCompatible,

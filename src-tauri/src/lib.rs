@@ -17,6 +17,7 @@ mod settings;
 mod soul;
 mod state;
 mod tasks;
+mod tokrouter;
 mod usage;
 mod workspace;
 
@@ -28,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -95,6 +97,8 @@ pub fn run() {
             commands::task_cmds::save_task,
             commands::task_cmds::delete_task,
             commands::task_cmds::run_task_now,
+            commands::tokrouter_cmds::get_tokrouter_entitlements,
+            commands::tokrouter_cmds::get_tokrouter_tool_permission,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de PinLLM");

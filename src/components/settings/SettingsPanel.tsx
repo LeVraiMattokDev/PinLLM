@@ -14,6 +14,7 @@ import MemoryTab from "./MemoryTab";
 import PluginsTab from "./PluginsTab";
 import TasksTab from "./TasksTab";
 import DangerConfirmModal from "./DangerConfirmModal";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 
 type TabId =
   | "general"
@@ -90,8 +91,6 @@ export default function SettingsPanel() {
     setOpen(false);
   }
 
-  if (!open) return null;
-
   // lastProvider/lastModel ne sont édités par aucun onglet — TitleBar.tsx
   // les écrit directement sur `settings` en tâche de fond, y compris
   // pendant que ce panneau reste ouvert. Les exclure de la comparaison
@@ -115,6 +114,10 @@ export default function SettingsPanel() {
     }
   }
 
+  const dialogRef = useDialogFocus(open, requestClose);
+
+  if (!open) return null;
+
   async function save() {
     setSaving(true);
     setSaveError(null);
@@ -135,9 +138,17 @@ export default function SettingsPanel() {
 
   return (
     <div className="modal-overlay" onClick={requestClose}>
-      <div className="modal modal-xl" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal modal-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h3>Paramètres</h3>
+          <h3 id="settings-dialog-title">Paramètres</h3>
         </div>
         <div className="settings-body">
           <div

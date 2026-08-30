@@ -22,6 +22,8 @@ import type {
   RoutingDecision,
   RoutingRequest,
   ScheduledTask,
+  TokRouterEntitlements,
+  TokRouterToolPermission,
   TextEdit,
   ToolSpec,
   UsageStats,
@@ -102,6 +104,8 @@ export interface PinLLMApi {
   activateLicense(key: string): Promise<LicenseStatus>;
   getLicenseStatus(): Promise<LicenseStatus>;
   deactivateLicense(): Promise<void>;
+  getTokRouterEntitlements(): Promise<TokRouterEntitlements>;
+  getTokRouterToolPermission(action: string): Promise<TokRouterToolPermission>;
 
   getAppVersion(): Promise<string>;
 

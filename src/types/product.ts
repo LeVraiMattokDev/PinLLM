@@ -44,7 +44,16 @@ export type PrivacyMode = "cloud" | "private" | "local";
 export interface ContextVaultItem {
   id: string;
   title: string;
-  kind: "memory" | "project" | "document" | "instruction" | "preference" | "snippet" | "source" | "conversation" | string;
+  kind:
+    | "memory"
+    | "project"
+    | "document"
+    | "instruction"
+    | "preference"
+    | "snippet"
+    | "source"
+    | "conversation"
+    | string;
   content: string;
   enabled: boolean;
   pinned: boolean;
@@ -140,13 +149,29 @@ export const DEFAULT_PRODUCT_DATA: ProductData = {
 };
 
 export type ProductArea =
-  | "chat"
-  | "pincode"
-  | "workspaces"
-  | "contextVault"
-  | "skills"
-  | "integrations"
-  | "usage";
+  "chat" | "tokrouter" | "pincode" | "workspaces" | "contextVault" | "skills" | "integrations" | "usage";
+
+export type TokRouterEntitlementStatus = "active" | "inactive" | "unavailable" | "missingKey";
+
+export interface TokRouterEntitlements {
+  status: TokRouterEntitlementStatus;
+  edition?: "free" | "pro" | "team";
+  featureCodes: string[];
+  checkedAt: number;
+  expiresAt?: number;
+  message?: string;
+}
+
+/**
+ * Décision courte et sans données personnelles, obtenue auprès du chemin
+ * TokRouter fixe avant l'exécution d'un outil local sensible.
+ */
+export interface TokRouterToolPermission {
+  allowed: boolean;
+  checkedAt: number;
+  expiresAt?: number;
+  reasonCode: string;
+}
 
 export interface ContextCategory {
   id: string;

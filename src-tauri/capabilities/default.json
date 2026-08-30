@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Permissions par défaut de la fenêtre principale de PinLLM. Volontairement minimal : aucun plugin fs/shell/http générique n'est autorisé ici — tout accès disque ou processus passe par les commandes Rust custom de src-tauri/src/commands, qui appliquent le sandboxing du workspace (voir src-tauri/src/workspace.rs). Le plugin dialog n'est autorisé qu'à ouvrir un sélecteur de dossier, jamais à lire/écrire des fichiers. Le plugin clipboard n'est autorisé qu'en écriture (copier un message d'erreur pour le signaler) — jamais en lecture, l'appli ne doit jamais inspecter ce que l'utilisateur a dans son presse-papiers.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "clipboard-manager:allow-write-text", "updater:default", "process:allow-restart"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "clipboard-manager:allow-write-text",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

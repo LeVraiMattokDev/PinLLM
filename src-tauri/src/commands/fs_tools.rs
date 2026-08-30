@@ -201,7 +201,10 @@ pub fn list_dir(state: State<'_, AppState>, path: Option<String>) -> AppResult<V
         let name = entry.file_name().to_string_lossy().to_string();
         // On ne traverse jamais .pinllm/ dans les listings destinés au LLM :
         // c'est la config/l'historique de l'appli elle-même, pas le projet.
-        if name == ".pinllm" {
+        // Comparaison insensible à la casse, comme `search_dir` : sur un
+        // système de fichiers insensible (NTFS, APFS par défaut), `.PinLLM`
+        // désigne le même dossier et échappait au filtre sensible à la casse.
+        if name.eq_ignore_ascii_case(".pinllm") {
             continue;
         }
         let entry_path =
@@ -446,6 +449,23 @@ pub fn delete_path(state: State<'_, AppState>, path: String) -> AppResult<PathAc
     Ok(PathActionResult { path: safe.display, history_id })
 }
 
+/// Résout une entrée de la corbeille `.pinllm/trash/`.
+///
+/// `trash_name` est écrit par `delete_path` (horodatage + compteur), mais il
+/// est relu depuis `history.json` sur le disque : le joindre directement
+/// ferait d'un fichier d'historique altéré une primitive d'écriture arbitraire,
+/// puisque `undo_action` déplace ensuite ce chemin vers le workspace. On exige
+/// donc un composant de nom simple, sans séparateur ni `..`.
+fn trash_entry(root: &Path, trash_name: &str) -> AppResult<PathBuf> {
+    let valid = !trash_name.is_empty()
+        && trash_name.len() <= 120
+        && trash_name.chars().all(|c| c.is_ascii_digit() || c == '-');
+    if !valid {
+        return Err(AppError::InvalidPath("entree de corbeille invalide".to_string()));
+    }
+    Ok(crate::workspace::ensure_pinllm_dir(root)?.join("trash").join(trash_name))
+}
+
 #[tauri::command]
 pub fn get_history(state: State<'_, AppState>) -> AppResult<Vec<HistoryEntry>> {
     let root = require_workspace(&state)?;
@@ -506,7 +526,7 @@ pub fn undo_action(state: State<'_, AppState>, id: String) -> AppResult<()> {
             if let Some(parent) = destination.absolute.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let source = crate::workspace::ensure_pinllm_dir(&root)?.join("trash").join(trash_name);
+            let source = trash_entry(&root, trash_name)?;
             std::fs::rename(source, destination.absolute)?;
         }
     }
@@ -519,6 +539,16 @@ pub fn undo_action(state: State<'_, AppState>, id: String) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trash_entry_rejects_names_that_are_not_a_plain_component() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(sandbox.path()).unwrap();
+        assert!(trash_entry(&root, "1760000000000-7").is_ok());
+        assert!(trash_entry(&root, "../../../evil").is_err());
+        assert!(trash_entry(&root, "sub/evil").is_err());
+        assert!(trash_entry(&root, "").is_err());
+    }
 
     #[test]
     fn recursive_search_does_not_follow_directory_links() {

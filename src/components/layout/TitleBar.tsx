@@ -5,14 +5,19 @@ import { usePinLLMStore, useCurrentProviderReady } from "@/lib/store";
 import { errorMessage } from "@/types";
 import BudgetIndicator from "./BudgetIndicator";
 import pinLlmLogo from "@/assets/pinllm-logo.png";
-import {
-  IconChat,
-  IconFolder,
-  IconHistory,
-  IconSettings,
-  IconStats,
-  IconWork,
-} from "@/components/icons";
+import { IconChat, IconFolder, IconHistory, IconSettings, IconStats, IconWork } from "@/components/icons";
+import { featuresForEntitlements } from "@/lib/features";
+
+const ROUTING_OPTIONS = [
+  { id: "auto", label: "Auto", hint: "TokRouter choisit" },
+  { id: "fast", label: "Rapide", hint: "Réponse rapide" },
+  { id: "balanced", label: "Équilibré", hint: "Qualité et coût" },
+  { id: "best", label: "Meilleur", hint: "Qualité maximale" },
+  { id: "cheap", label: "Économique", hint: "Coût minimal" },
+  { id: "code", label: "Code", hint: "Développement" },
+  { id: "research", label: "Recherche", hint: "Analyse longue" },
+  { id: "manual", label: "Manuel", hint: "Modèle imposé" },
+] as const;
 
 export default function TitleBar() {
   const workspace = usePinLLMStore((s) => s.workspace);
@@ -38,6 +43,18 @@ export default function TitleBar() {
   const setRoutingProfile = usePinLLMStore((s) => s.setRoutingProfile);
   const lastRoutingDecision = usePinLLMStore((s) => s.lastRoutingDecision);
   const availableModelsLoading = usePinLLMStore((s) => s.availableModelsLoading);
+  const tokRouterConfigured = usePinLLMStore(
+    (s) => s.apiKeyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false
+  );
+  const tokRouterEntitlements = usePinLLMStore((s) => s.tokRouterEntitlements);
+  const license = usePinLLMStore((s) => s.license);
+  const features = featuresForEntitlements(license, tokRouterEntitlements);
+  const canUsePinCode = features.has("pinCode");
+  const canUseCouncil = features.has("council");
+  const canUseAutoRouting = features.has("tokRouterAuto");
+  const routingOptions = canUseAutoRouting
+    ? ROUTING_OPTIONS
+    : ROUTING_OPTIONS.filter((option) => option.id === "manual");
 
   const setSettingsOpen = usePinLLMStore((s) => s.setSettingsOpen);
   const setStatsOpen = usePinLLMStore((s) => s.setStatsOpen);
@@ -52,6 +69,8 @@ export default function TitleBar() {
   const providerMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const [routingMenuOpen, setRoutingMenuOpen] = useState(false);
+  const routingMenuRef = useRef<HTMLDivElement>(null);
   const selectedProvider = providers.find((item) => item.id === provider);
   const sortedModels = [...models].sort((a, b) => {
     const aFav = settings.favoriteModels.includes(`${provider}:${a.id}`) ? 1 : 0;
@@ -60,18 +79,20 @@ export default function TitleBar() {
   });
 
   useEffect(() => {
-    if (!providerMenuOpen && !modelMenuOpen) return;
+    if (!providerMenuOpen && !modelMenuOpen && !routingMenuOpen) return;
 
     function closeMenus(event: PointerEvent) {
       const target = event.target as Node;
       if (!providerMenuRef.current?.contains(target)) setProviderMenuOpen(false);
       if (!modelMenuRef.current?.contains(target)) setModelMenuOpen(false);
+      if (!routingMenuRef.current?.contains(target)) setRoutingMenuOpen(false);
     }
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setProviderMenuOpen(false);
         setModelMenuOpen(false);
+        setRoutingMenuOpen(false);
       }
     }
 
@@ -81,7 +102,27 @@ export default function TitleBar() {
       document.removeEventListener("pointerdown", closeMenus);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [providerMenuOpen, modelMenuOpen]);
+  }, [providerMenuOpen, modelMenuOpen, routingMenuOpen]);
+
+  useEffect(() => {
+    if (mode === "work" && !canUsePinCode) {
+      setMode("chat");
+      setProductArea("chat");
+    } else if (mode === "compare" && !canUseCouncil) {
+      setMode("chat");
+      setProductArea("chat");
+    }
+    if (!canUseAutoRouting && routingProfile !== "manual") setRoutingProfile("manual");
+  }, [
+    canUseAutoRouting,
+    canUseCouncil,
+    canUsePinCode,
+    mode,
+    routingProfile,
+    setMode,
+    setProductArea,
+    setRoutingProfile,
+  ]);
 
   // Extrait de l'effet pour être ré-appelable depuis le bouton "Réessayer"
   // (voir le champ modèle plus bas) sans dupliquer la logique.
@@ -166,8 +207,8 @@ export default function TitleBar() {
               Changer
             </button>
             {workspaceError && (
-              <span className="titlebar-workspace-error" title={workspaceError}>
-                ⚠
+              <span className="titlebar-workspace-error" role="alert">
+                Impossible de changer de dossier : {workspaceError}
               </span>
             )}
           </div>
@@ -179,6 +220,7 @@ export default function TitleBar() {
       <div className="mode-toggle">
         <button
           className={mode === "chat" ? "active" : ""}
+          aria-pressed={mode === "chat"}
           onClick={() => {
             setMode("chat");
             setProductArea("chat");
@@ -190,22 +232,26 @@ export default function TitleBar() {
         </button>
         <button
           className={mode === "work" ? "active" : ""}
+          aria-pressed={mode === "work"}
           onClick={() => {
             setMode("work");
             setProductArea("pincode");
           }}
-          disabled={agentRunning}
+          disabled={agentRunning || !canUsePinCode}
+          title={!canUsePinCode ? "Disponible avec le droit PinCode" : undefined}
         >
           <IconWork width={13} height={13} />
           PinCode
         </button>
         <button
           className={mode === "compare" ? "active" : ""}
+          aria-pressed={mode === "compare"}
           onClick={() => {
             setMode("compare");
             setProductArea("chat");
           }}
-          disabled={agentRunning}
+          disabled={agentRunning || !canUseCouncil}
+          title={!canUseCouncil ? "Disponible avec le droit Council" : undefined}
         >
           <IconChat width={13} height={13} />
           Council
@@ -214,40 +260,62 @@ export default function TitleBar() {
 
       <div className="titlebar-spacer" />
 
-      <label className="routing-profile-select" title="Auto Model powered by TokRouter policy">
-        <span>Model</span>
-        <select
-          role="listbox"
+      <div className="routing-profile-select" ref={routingMenuRef}>
+        <button
+          type="button"
+          className="routing-profile-trigger"
+          aria-haspopup="listbox"
+          aria-expanded={routingMenuOpen}
           aria-label="Profil de routing"
-          value={routingProfile}
           disabled={agentRunning}
-          onChange={(event) => setRoutingProfile(event.target.value as typeof routingProfile)}
+          onClick={() => setRoutingMenuOpen((open) => !open)}
         >
-          <option value="auto">Auto</option>
-          <option value="fast">Fast</option>
-          <option value="balanced">Balanced</option>
-          <option value="best">Best</option>
-          <option value="cheap">Cheap</option>
-          <option value="code">Code</option>
-          <option value="research">Research</option>
-          <option value="manual">Advanced / Manual</option>
-        </select>
-      </label>
+          <span className="routing-profile-kicker">MODÈLE</span>
+          <strong>{routingOptions.find((option) => option.id === routingProfile)?.label ?? "Manuel"}</strong>
+          <span className="routing-profile-chevron" aria-hidden="true" />
+        </button>
+        {routingMenuOpen && (
+          <div className="routing-profile-menu" role="listbox" aria-label="Profil de routing">
+            {routingOptions.map((option) => (
+              <button
+                type="button"
+                key={option.id}
+                role="option"
+                aria-selected={option.id === routingProfile}
+                aria-label={`${option.label} ${option.hint}`}
+                className={option.id === routingProfile ? "active" : ""}
+                onClick={() => {
+                  setRoutingProfile(option.id);
+                  setRoutingMenuOpen(false);
+                }}
+              >
+                <strong>{option.label}</strong>
+                <span>{option.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {routingProfile !== "manual" && (
         <div className="auto-model-status" title={lastRoutingDecision?.reasons.join(" · ")}>
           <span className="auto-dot" />
           <span>
             {availableModelsLoading
-              ? "Discovering models"
+              ? "Détection des modèles"
               : lastRoutingDecision
                 ? `${lastRoutingDecision.label} · ${lastRoutingDecision.confidence}%`
-                : "TokRouter ready"}
+                : tokRouterConfigured
+                  ? `TokRouter ${tokRouterEntitlements?.edition ?? "API connectée"}`
+                  : "Auto local · connecter TokRouter"}
           </span>
         </div>
       )}
 
-      <div className={`provider-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={providerMenuRef}>
+      <div
+        className={`provider-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`}
+        ref={providerMenuRef}
+      >
         <button
           type="button"
           className="provider-select-trigger"
@@ -281,7 +349,10 @@ export default function TitleBar() {
         )}
       </div>
 
-      <div className={`model-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`} ref={modelMenuRef}>
+      <div
+        className={`model-select ${routingProfile === "manual" ? "" : "advanced-model-control"}`}
+        ref={modelMenuRef}
+      >
         <input
           className={`select-inline${modelsError ? " select-inline-error" : ""}`}
           role="combobox"
@@ -325,7 +396,9 @@ export default function TitleBar() {
                 }}
               >
                 <span>{item.label}</span>
-                {settings.favoriteModels.includes(`${provider}:${item.id}`) && <span aria-hidden="true">★</span>}
+                {settings.favoriteModels.includes(`${provider}:${item.id}`) && (
+                  <span aria-hidden="true">★</span>
+                )}
               </button>
             ))}
           </div>

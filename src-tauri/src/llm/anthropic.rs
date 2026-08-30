@@ -222,6 +222,40 @@ pub async fn chat_completion(
     })
 }
 
+fn consume_stream_event(
+    event: &str,
+    content: &mut String,
+    reasoning: &mut String,
+    stop_reason: &mut String,
+    input_tokens: &mut u32,
+    output_tokens: &mut u32,
+    on_delta: &StreamCallback,
+) {
+    for line in event.lines().filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:")) {
+        let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        match payload["delta"]["type"].as_str() {
+            Some("text_delta") => {
+                if let Some(value) = payload["delta"]["text"].as_str() {
+                    content.push_str(value);
+                    on_delta(value.to_string());
+                }
+            }
+            Some("thinking_delta") => {
+                if let Some(value) = payload["delta"]["thinking"].as_str() {
+                    reasoning.push_str(value);
+                }
+            }
+            _ => {}
+        }
+        if let Some(reason) = payload["delta"]["stop_reason"].as_str() {
+            *stop_reason = if reason == "max_tokens" { "length" } else { "stop" }.to_string();
+        }
+        *input_tokens =
+            (*input_tokens).max(payload["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0) as u32);
+        *output_tokens = (*output_tokens).max(payload["usage"]["output_tokens"].as_u64().unwrap_or(0) as u32);
+    }
+}
+
 pub async fn chat_completion_stream(
     client: &reqwest::Client,
     base_url: &str,
@@ -258,7 +292,7 @@ pub async fn chat_completion_stream(
             truncate_body_for_error(message)
         )));
     }
-    let mut buffer = String::new();
+    let mut buffer = super::SseBuffer::default();
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut stop_reason = "stop".to_string();
@@ -270,35 +304,28 @@ pub async fn chat_completion_stream(
         if received_bytes > crate::llm::MAX_PROVIDER_RESPONSE_BYTES {
             return Err(AppError::ProviderResponse("flux provider trop volumineux".to_string()));
         }
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(boundary) = buffer.find("\n\n") {
-            let event = buffer[..boundary].to_string();
-            buffer.drain(..boundary + 2);
-            for line in event.lines().filter_map(|line| line.strip_prefix("data:")) {
-                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
-                match payload["delta"]["type"].as_str() {
-                    Some("text_delta") => {
-                        if let Some(value) = payload["delta"]["text"].as_str() {
-                            content.push_str(value);
-                            on_delta(value.to_string());
-                        }
-                    }
-                    Some("thinking_delta") => {
-                        if let Some(value) = payload["delta"]["thinking"].as_str() {
-                            reasoning.push_str(value);
-                        }
-                    }
-                    _ => {}
-                }
-                if let Some(reason) = payload["delta"]["stop_reason"].as_str() {
-                    stop_reason = if reason == "max_tokens" { "length" } else { "stop" }.to_string();
-                }
-                input_tokens = input_tokens
-                    .max(payload["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0) as u32);
-                output_tokens =
-                    output_tokens.max(payload["usage"]["output_tokens"].as_u64().unwrap_or(0) as u32);
-            }
+        for event in buffer.push(&chunk)? {
+            consume_stream_event(
+                &event,
+                &mut content,
+                &mut reasoning,
+                &mut stop_reason,
+                &mut input_tokens,
+                &mut output_tokens,
+                &on_delta,
+            );
         }
+    }
+    for event in buffer.finish()? {
+        consume_stream_event(
+            &event,
+            &mut content,
+            &mut reasoning,
+            &mut stop_reason,
+            &mut input_tokens,
+            &mut output_tokens,
+            &on_delta,
+        );
     }
     Ok(ChatResponse {
         content: (!content.is_empty()).then_some(content),

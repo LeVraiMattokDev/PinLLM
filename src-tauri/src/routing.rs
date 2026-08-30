@@ -170,10 +170,20 @@ pub fn route(request: RoutingRequest) -> AppResult<RoutingDecision> {
         .filter(|model| model.status == "available")
         .filter(|model| !request.requires_tools || model.supports_tools)
         .filter(|model| !needs_vision || model.supports_vision)
+        .filter(|model| {
+            model
+                .context_window
+                .is_none_or(|window| estimated_input_tokens.saturating_add(estimated_output_tokens) <= window)
+        })
         .filter_map(|model| {
             let cost = estimated_cost(&model, estimated_input_tokens, estimated_output_tokens);
-            if request.per_request_limit_usd.is_some_and(|limit| cost.is_some_and(|value| value > limit)) {
-                return None;
+            if let Some(limit) = request.per_request_limit_usd {
+                // Un plafond dur ne peut pas être garanti avec un prix
+                // inconnu. Seuls les modèles locaux, explicitement sans coût
+                // API, restent éligibles dans ce cas.
+                if cost.map_or(!model.is_local, |value| value > limit) {
+                    return None;
+                }
             }
             let rank = score(request.profile, task_kind, &model, cost, request.minimum_quality_target);
             Some((model, cost, rank))
@@ -185,11 +195,27 @@ pub fn route(request: RoutingRequest) -> AppResult<RoutingDecision> {
             "aucun modele ne respecte les capacites ou le budget demandes".to_string(),
         ));
     }
+    // Quand l'utilisateur a connecté TokRouter, son catalogue devient le
+    // plan de contrôle principal du profil Auto. On ne le privilégie que si
+    // un modèle TokRouter atteint déjà la cible de qualité et les capacités
+    // demandées, afin de conserver un vrai fallback multi-provider.
+    // Conserver le coût de référence avant de privilégier le catalogue
+    // TokRouter. Sinon l'indicateur « Sans TokRouter » est calculé sur les
+    // mêmes candidats que « Avec TokRouter » et les économies deviennent
+    // mécaniquement fausses.
     let baseline_cost_usd = ranked
         .iter()
+        .filter(|(model, _, _)| model.provider != "tokrouter")
         .filter_map(|(model, cost, _)| cost.map(|value| (model.quality_score, value)))
         .max_by_key(|(quality, _)| *quality)
         .map(|(_, cost)| cost);
+    let tokrouter_qualified = request.profile == RoutingProfile::Auto
+        && ranked.iter().any(|(model, _, _)| {
+            model.provider == "tokrouter" && model.quality_score >= request.minimum_quality_target
+        });
+    if tokrouter_qualified {
+        ranked.retain(|(model, _, _)| model.provider == "tokrouter");
+    }
     ranked.sort_by(|left, right| left.2.total_cmp(&right.2));
     let (chosen, chosen_cost, _) = ranked.remove(0);
     let met_quality = chosen.quality_score >= request.minimum_quality_target;
@@ -211,6 +237,9 @@ pub fn route(request: RoutingRequest) -> AppResult<RoutingDecision> {
         reasons.push("cout connu pris en compte dans le classement".to_string());
     } else {
         reasons.push("prix inconnu, decision prudente sans cout invente".to_string());
+    }
+    if tokrouter_qualified {
+        reasons.push("TokRouter privilégie son catalogue unifié pour le profil Auto".to_string());
     }
     if request.requires_tools {
         reasons.push("support des outils requis".to_string());
@@ -304,5 +333,65 @@ mod tests {
         })
         .unwrap();
         assert_eq!(decision.model, "tools");
+    }
+
+    #[test]
+    fn auto_prefers_a_qualified_tokrouter_candidate() {
+        let mut direct = candidate("direct", 95, 0.1, 0.1);
+        direct.provider = "openai".to_string();
+        let mut tokrouter = candidate("openai/gpt-4o-mini", 86, 2.0, 8.0);
+        tokrouter.provider = "tokrouter".to_string();
+        let decision = route(RoutingRequest {
+            profile: RoutingProfile::Auto,
+            prompt: "Explain this".to_string(),
+            context_tokens: 1_000,
+            attachment_mime_types: Vec::new(),
+            requires_tools: false,
+            minimum_quality_target: 85,
+            per_request_limit_usd: None,
+            candidates: vec![direct, tokrouter],
+        })
+        .unwrap();
+        assert_eq!(decision.provider, "tokrouter");
+        assert!(decision.baseline_cost_usd.is_some());
+    }
+
+    #[test]
+    fn hard_budget_rejects_remote_models_with_unknown_prices() {
+        let mut unknown = ModelInfo::basic("unknown".to_string(), "Unknown".to_string());
+        unknown.provider = "tokrouter".to_string();
+        unknown.quality_score = 90;
+        unknown.speed_score = 80;
+        let result = route(RoutingRequest {
+            profile: RoutingProfile::Cheap,
+            prompt: "Explain this".to_string(),
+            context_tokens: 1_000,
+            attachment_mime_types: Vec::new(),
+            requires_tools: false,
+            minimum_quality_target: 80,
+            per_request_limit_usd: Some(0.01),
+            candidates: vec![unknown],
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn routing_rejects_models_with_an_insufficient_context_window() {
+        let mut too_small = candidate("small-context", 99, 0.1, 0.1);
+        too_small.context_window = Some(2_000);
+        let mut large = candidate("large-context", 85, 1.0, 2.0);
+        large.context_window = Some(128_000);
+        let decision = route(RoutingRequest {
+            profile: RoutingProfile::Balanced,
+            prompt: "Analyse".to_string(),
+            context_tokens: 10_000,
+            attachment_mime_types: Vec::new(),
+            requires_tools: false,
+            minimum_quality_target: 80,
+            per_request_limit_usd: None,
+            candidates: vec![too_small, large],
+        })
+        .unwrap();
+        assert_eq!(decision.model, "large-context");
     }
 }

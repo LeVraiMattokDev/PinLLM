@@ -178,8 +178,8 @@ export default function AgentTab({ settings, onChange }: Props) {
         <div className="setting-row-text">
           <div className="setting-row-label">Réessayer automatiquement après un échec</div>
           <div className="setting-row-hint">
-            Effectue jusqu'à deux nouvelles tentatives avec un délai progressif. Une réponse déjà commencée n'est
-            jamais rejouée afin d'éviter les doublons.
+            Effectue jusqu'à deux nouvelles tentatives avec un délai progressif. Une réponse déjà commencée
+            n'est jamais rejouée afin d'éviter les doublons.
           </div>
         </div>
         <Switch

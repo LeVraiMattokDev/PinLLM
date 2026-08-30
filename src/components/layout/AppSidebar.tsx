@@ -1,16 +1,17 @@
 import { usePinLLMStore } from "@/lib/store";
 import type { ProductArea } from "@/types";
-import { featuresForLicense, type ProductFeature } from "@/lib/features";
+import { featuresForEntitlements, type ProductFeature } from "@/lib/features";
 import pinLlmLogo from "@/assets/pinllm-logo.png";
 
 const NAV: Array<{ id: ProductArea; label: string; hint: string; feature?: ProductFeature }> = [
   { id: "chat", label: "Chat", hint: "Conversation universelle" },
-  { id: "pincode", label: "PinCode", hint: "Agent de developpement", feature: "pinCode" },
-  { id: "workspaces", label: "Workspaces", hint: "Projets et acces" },
-  { id: "contextVault", label: "Context Vault", hint: "Contexte permanent", feature: "advancedVault" },
-  { id: "skills", label: "Skills", hint: "Assistants portables", feature: "skills" },
-  { id: "integrations", label: "Integrations", hint: "MCP et outils", feature: "mcp" },
-  { id: "usage", label: "Usage", hint: "Budget et economies" },
+  { id: "tokrouter", label: "TokRouter", hint: "Une clé, tous les modèles" },
+  { id: "pincode", label: "PinCode", hint: "Agent de développement", feature: "pinCode" },
+  { id: "workspaces", label: "Espaces de travail", hint: "Projets et accès" },
+  { id: "contextVault", label: "Contexte", hint: "Contexte permanent", feature: "advancedVault" },
+  { id: "skills", label: "Compétences", hint: "Assistants portables", feature: "skills" },
+  { id: "integrations", label: "Intégrations", hint: "MCP et outils", feature: "mcp" },
+  { id: "usage", label: "Utilisation", hint: "Budget et économies" },
 ];
 
 export default function AppSidebar() {
@@ -22,11 +23,12 @@ export default function AppSidebar() {
   const setSettingsOpen = usePinLLMStore((state) => state.setSettingsOpen);
   const agentRunning = usePinLLMStore((state) => state.agentRunning);
   const license = usePinLLMStore((state) => state.license);
-  const features = featuresForLicense(license);
+  const tokRouterEntitlements = usePinLLMStore((state) => state.tokRouterEntitlements);
+  const features = featuresForEntitlements(license, tokRouterEntitlements);
 
   function navigate(next: ProductArea) {
     setArea(next);
-    if (next === "chat") setMode("chat");
+    if (next !== "pincode") setMode("chat");
     if (next === "pincode") setMode("work");
   }
 
@@ -36,7 +38,7 @@ export default function AppSidebar() {
         <img src={pinLlmLogo} alt="" aria-hidden="true" />
         <div>
           <strong>PinLLM</strong>
-          <span>AI workspace</span>
+          <span>Powered by TokRouter</span>
         </div>
       </div>
 
@@ -50,11 +52,11 @@ export default function AppSidebar() {
         }}
       >
         <span aria-hidden="true">+</span>
-        New Chat
+        Nouvelle conversation
       </button>
 
       <button type="button" className="sidebar-history" onClick={() => setHistoryOpen(true)}>
-        Chats
+        Historique
       </button>
 
       <nav className="sidebar-nav">
@@ -66,8 +68,9 @@ export default function AppSidebar() {
               key={item.id}
               className={area === item.id ? "active" : ""}
               onClick={() => !locked && navigate(item.id)}
-              disabled={locked}
+              disabled={locked || agentRunning}
               title={locked ? "Disponible dans PinLLM Pro" : undefined}
+              aria-current={area === item.id ? "page" : undefined}
             >
               <span>{item.label}</span>
               <small>{locked ? "Pro" : item.hint}</small>
@@ -77,9 +80,12 @@ export default function AppSidebar() {
       </nav>
 
       <div className="sidebar-footer">
-        <button type="button" onClick={() => setArea("usage")}>Models</button>
-        <button type="button" onClick={() => setSettingsOpen(true)}>Settings</button>
-        <button type="button" onClick={() => setSettingsOpen(true)}>Account</button>
+        <button type="button" onClick={() => setArea("tokrouter")} disabled={agentRunning}>
+          Modèles
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)} disabled={agentRunning}>
+          Paramètres
+        </button>
       </div>
     </aside>
   );

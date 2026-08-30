@@ -15,6 +15,7 @@ import type {
   ProviderKeyStatus,
   RoutingDecision,
   RoutingProfile,
+  TokRouterEntitlements,
   PluginToolInfo,
   Soul,
   WorkspaceInfo,
@@ -38,6 +39,7 @@ interface PinLLMState {
   routingProfile: RoutingProfile | "manual";
   lastRoutingDecision: RoutingDecision | null;
   lastContextCompression: ContextCompressionResult | null;
+  tokRouterEntitlements: TokRouterEntitlements | null;
 
   productArea: ProductArea;
   productData: ProductData;
@@ -94,6 +96,7 @@ interface PinLLMState {
   setRoutingProfile: (profile: RoutingProfile | "manual") => void;
   setLastRoutingDecision: (decision: RoutingDecision | null) => void;
   setLastContextCompression: (result: ContextCompressionResult | null) => void;
+  setTokRouterEntitlements: (entitlements: TokRouterEntitlements | null) => void;
 
   setProductArea: (area: ProductArea) => void;
   setProductData: (data: ProductData) => void;
@@ -147,6 +150,7 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   routingProfile: "auto",
   lastRoutingDecision: null,
   lastContextCompression: null,
+  tokRouterEntitlements: null,
 
   productArea: "chat",
   productData: DEFAULT_PRODUCT_DATA,
@@ -196,6 +200,7 @@ export const usePinLLMStore = create<PinLLMState>((set) => ({
   setRoutingProfile: (routingProfile) => set({ routingProfile }),
   setLastRoutingDecision: (lastRoutingDecision) => set({ lastRoutingDecision }),
   setLastContextCompression: (lastContextCompression) => set({ lastContextCompression }),
+  setTokRouterEntitlements: (tokRouterEntitlements) => set({ tokRouterEntitlements }),
 
   setProductArea: (productArea) => set({ productArea }),
   setProductData: (productData) => set({ productData }),

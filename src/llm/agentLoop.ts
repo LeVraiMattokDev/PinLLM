@@ -15,11 +15,26 @@ import type {
   RoutingDecision,
   ToolCall,
   ToolSpec,
+  TokRouterToolPermission,
 } from "@/types";
 import { CONFIRMATION_REQUIRED, errorMessage } from "@/types";
 import { TOOL_NAME_TO_KIND, TOOL_SPECS } from "./tools";
+import { featuresForEntitlements } from "@/lib/features";
 
 const activeRequestIds = new Set<string>();
+const tokRouterPermissionCache = new Map<string, TokRouterToolPermission>();
+
+async function tokRouterPermission(action: string): Promise<TokRouterToolPermission> {
+  const entitlement = usePinLLMStore.getState().tokRouterEntitlements;
+  const scope = `${entitlement?.checkedAt ?? 0}:${action}`;
+  const cached = tokRouterPermissionCache.get(scope);
+  if (cached && (!cached.expiresAt || cached.expiresAt > Date.now())) return cached;
+  const permission = await api.getTokRouterToolPermission(action);
+  if (permission.expiresAt && permission.expiresAt > Date.now()) {
+    tokRouterPermissionCache.set(scope, permission);
+  }
+  return permission;
+}
 
 function messageProvenance(
   provider: string,
@@ -37,7 +52,8 @@ function messageProvenance(
       : metadata?.isLocal
         ? 0
         : undefined;
-  const routedDecision = decision && decision.provider === provider && decision.model === model ? decision : null;
+  const routedDecision =
+    decision && decision.provider === provider && decision.model === model ? decision : null;
   const routed = routedDecision !== null;
   if (routedDecision?.baselineCostUsd !== undefined && actualCostUsd !== undefined) {
     void api.recordRoutingOutcome(routedDecision.baselineCostUsd, actualCostUsd).catch(() => {});
@@ -425,8 +441,7 @@ function hasUntrustedContext(): boolean {
   const lastUserIndex = state.messages.map((message) => message.role).lastIndexOf("user");
   const currentTurn = state.messages.slice(Math.max(0, lastUserIndex));
   return (
-    untrustedVault ||
-    currentTurn.some((message) => !!message.attachments?.length || message.role === "tool")
+    untrustedVault || currentTurn.some((message) => !!message.attachments?.length || message.role === "tool")
   );
 }
 
@@ -440,7 +455,54 @@ async function runTool(toolCall: ToolCall): Promise<string> {
     return `Erreur : outil inconnu "${toolCall.name}".`;
   }
 
-  const confirmationRequired = hasUntrustedContext() || (pluginTool ? true : needsConfirmation(kind, settings));
+  // Une entitlement TokRouter active donne accès aux fonctions commerciales,
+  // mais les opérations locales sensibles demandent aussi une décision fraîche
+  // du chemin TokRouter fixe. Cette décision ne remplace jamais la
+  // confirmation utilisateur ni le sandbox du backend Rust.
+  const sensitiveRemoteActions = new Set([
+    "create_file",
+    "edit_file",
+    "apply_patch",
+    "move_path",
+    "delete_path",
+    "execute_command",
+    "git_commit",
+    "plugin_tool",
+  ]);
+  const entitlements = usePinLLMStore.getState().tokRouterEntitlements;
+  if (entitlements?.status === "active" && sensitiveRemoteActions.has(kind)) {
+    try {
+      const permission = await tokRouterPermission(kind);
+      if (!permission.allowed) {
+        const detail = `Permission TokRouter refusée (${permission.reasonCode}).`;
+        addActionLogEntry({
+          id: toolCall.id,
+          kind,
+          summary: summarize(kind, args),
+          status: "rejected",
+          detail,
+          timestampMs: Date.now(),
+        });
+        recordStat(kind, "rejected");
+        return `${detail} L'action locale n'a pas été exécutée.`;
+      }
+    } catch {
+      const detail = "Permission TokRouter indisponible. L'action locale sensible est refusée par sécurité.";
+      addActionLogEntry({
+        id: toolCall.id,
+        kind,
+        summary: summarize(kind, args),
+        status: "rejected",
+        detail,
+        timestampMs: Date.now(),
+      });
+      recordStat(kind, "rejected");
+      return detail;
+    }
+  }
+
+  const confirmationRequired =
+    hasUntrustedContext() || (pluginTool ? true : needsConfirmation(kind, settings));
   const entry: ActionLogEntry = {
     id: toolCall.id,
     kind,
@@ -623,11 +685,15 @@ async function runTool(toolCall: ToolCall): Promise<string> {
       }
       case "execute_command": {
         const res = await api.executeCommand(String(args.command ?? ""));
+        const succeeded = res.exitCode === 0;
         updateActionLogEntry(toolCall.id, {
-          status: "success",
+          status: succeeded ? "success" : "error",
           detail: `Code de sortie : ${res.exitCode ?? "?"}\n\n${res.stdout}${res.stderr ? `\n[stderr]\n${res.stderr}` : ""}`,
+          ...(!succeeded
+            ? { error: `La commande s'est terminée avec le code ${res.exitCode ?? "inconnu"}.` }
+            : {}),
         });
-        recordStat(kind, "success");
+        recordStat(kind, succeeded ? "success" : "error");
         return JSON.stringify(res);
       }
     }
@@ -929,7 +995,9 @@ export async function replayAssistantMessage(
         )
       : [
           disabledContext.includes("system") ? "" : profilePrompt(settings.agentProfile),
-          !disabledContext.includes("memory") && memory.trim() ? `Memoire persistante :\n${memory.trim()}` : "",
+          !disabledContext.includes("memory") && memory.trim()
+            ? `Memoire persistante :\n${memory.trim()}`
+            : "",
           activeVaultContext(),
           disabledContext.includes("system") ? "" : soul.chat,
         ]
@@ -1012,6 +1080,19 @@ async function resolveTarget(
 
 export async function sendUserMessage(userText: string, attachments: Attachment[] = []): Promise<void> {
   const store = usePinLLMStore.getState();
+  const features = featuresForEntitlements(store.license, store.tokRouterEntitlements);
+  const unavailable =
+    store.mode === "work" && !features.has("pinCode")
+      ? "PinCode n'est pas autorisé par les droits actifs."
+      : store.mode === "compare" && !features.has("council")
+        ? "Council n'est pas autorisé par les droits actifs."
+        : store.routingProfile !== "manual" && !features.has("tokRouterAuto")
+          ? "Le routage automatique n'est pas autorisé par les droits actifs."
+          : null;
+  if (unavailable) {
+    store.addMessage({ role: "assistant", content: unavailable, isError: true });
+    return;
+  }
   store.addMessage({
     role: "user",
     content: userText,

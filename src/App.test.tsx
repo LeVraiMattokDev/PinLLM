@@ -46,7 +46,7 @@ function settingsWith(defaultMode: AppSettings["defaultMode"]): AppSettings {
 }
 
 async function bootWith(defaultMode: AppSettings["defaultMode"], initialMode: "chat" | "work" | "compare") {
-  usePinLLMStore.setState({ mode: initialMode });
+  usePinLLMStore.setState({ mode: initialMode, productArea: initialMode === "work" ? "pincode" : "chat" });
   apiMocks.getSettings.mockResolvedValueOnce(settingsWith(defaultMode));
 
   render(<App />);
@@ -91,18 +91,23 @@ describe("App startup mode", () => {
   });
 
   it.each([
-    ["chat", "work"],
-    ["work", "compare"],
-    ["compare", "chat"],
-  ] as const)("applique le mode %s sauvegardé au lancement", async (defaultMode, initialMode) => {
-    await bootWith(defaultMode, initialMode);
+    ["chat", "work", "chat"],
+    ["work", "compare", "pincode"],
+    ["compare", "chat", "chat"],
+  ] as const)(
+    "applique le mode %s sauvegardé au lancement",
+    async (defaultMode, initialMode, expectedArea) => {
+      await bootWith(defaultMode, initialMode);
 
-    expect(usePinLLMStore.getState().mode).toBe(defaultMode);
-  });
+      expect(usePinLLMStore.getState().mode).toBe(defaultMode);
+      expect(usePinLLMStore.getState().productArea).toBe(expectedArea);
+    }
+  );
 
   it("retombe sur Work lorsque aucun mode par défaut n'est sauvegardé", async () => {
     await bootWith(null, "compare");
 
     expect(usePinLLMStore.getState().mode).toBe("work");
+    expect(usePinLLMStore.getState().productArea).toBe("pincode");
   });
 });

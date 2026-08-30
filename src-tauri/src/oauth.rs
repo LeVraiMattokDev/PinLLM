@@ -42,9 +42,11 @@ pub async fn run_pkce_flow(client: &reqwest::Client, config: &OAuthPkceConfig) -
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| {
         AppError::ProviderResponse(format!("impossible d'ouvrir un port local pour l'OAuth : {e}"))
     })?;
-    // `server_addr()` d'un `Server::http(...)` est toujours une adresse IP (jamais une
-    // socket Unix) : cette destructuration est irréfutable, pas besoin de la gérer en erreur.
-    let tiny_http::ListenAddr::IP(addr) = server.server_addr();
+    let addr = server.server_addr().to_ip().ok_or_else(|| {
+        AppError::ProviderResponse(
+            "le serveur OAuth doit écouter une adresse IP de boucle locale".to_string(),
+        )
+    })?;
     let port = addr.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 

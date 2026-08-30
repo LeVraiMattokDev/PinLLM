@@ -690,8 +690,33 @@ Règles suivies dans ce dépôt, pour que le code et l'interface ne se lisent pa
 - **Les détails d'API externes sont vérifiés, pas devinés** : avant d'écrire le client Gemini, le format exact du function-calling (rôle `user` pour `functionResponse`, corrélation par `id`) a été confirmé sur la documentation officielle plutôt que reconstitué de mémoire — l'API a changé plusieurs fois et une hypothèse fausse aurait produit un bug silencieux. Le choix de rester sur `generateContent` plutôt que la nouvelle Interactions API de Google est documenté comme un compromis assumé, pas caché.
 - **Erreurs typées, pas de chaînes magiques** : `AppError` (Rust) est un enum sérialisé en `{kind, message}`, jamais une simple `String` — le frontend peut brancher sur `kind` sans parser du texte.
 
+## Mise à jour automatique
+
+L'updater Tauri (`tauri-plugin-updater`, enregistré dans `src-tauri/src/lib.rs`)
+interroge périodiquement TokRouter — pas GitHub Releases — pour savoir si une
+nouvelle version est disponible : voir `UpdateBanner.tsx` et la doc TokRouter
+`docs/pinllm-updates.md`. La clé publique de vérification (non secrète) est
+committée dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
+
+Flux de publication d'une version :
+
+1. `git tag vX.Y.Z && git push --tags` déclenche `.github/workflows/release.yml`,
+   qui build et **signe** l'exécutable Windows avec `TAURI_SIGNING_PRIVATE_KEY`
+   / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (secrets GitHub Actions), et dépose un
+   brouillon de release GitHub (jamais publié publiquement — sert uniquement de
+   stockage d'artefact signé).
+2. Télécharger depuis ce brouillon l'installeur NSIS (`.exe`) et son fichier de
+   signature (`.sig`).
+3. Dans TokRouter, **Admin → PinLLM → Mises à jour** : uploader ces deux
+   fichiers avec le numéro de version et les notes de version. TokRouter sert
+   ensuite `GET /api/v1/pinllm/updates/latest.json` avec la signature et l'URL
+   de téléchargement.
+
+Ne jamais commiter la clé privée de signature. Elle n'a jamais existé que
+localement le temps de sa génération, puis dans les secrets GitHub Actions.
+
 ## Éléments nécessitant encore une configuration de production
 
-- Renseigner `TAURI_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` dans GitHub Actions.
-- Générer au moins une release GitHub signée pour que l'endpoint updater fournisse un manifeste `latest.json`.
+- Renseigner `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+  dans les secrets GitHub Actions (voir « Mise à jour automatique » ci-dessus).
 - Installer `wasmtime` si des plugins WASI sont utilisés.

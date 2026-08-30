@@ -157,6 +157,15 @@ mod tests {
         );
         assert_eq!(resolve_base_url(definition, &overrides).unwrap(), definition.default_base_url);
     }
+
+    #[test]
+    fn tokrouter_is_a_fixed_openai_compatible_provider() {
+        let definition = crate::llm::providers::find("tokrouter").unwrap();
+        assert!(matches!(definition.kind, crate::llm::providers::ProviderKind::OpenAiCompatible));
+        assert!(definition.api_key_required);
+        assert!(!definition.base_url_configurable);
+        assert_eq!(definition.default_base_url, "https://tokrouter.mattok.ch/api/v1");
+    }
 }
 
 #[tauri::command]

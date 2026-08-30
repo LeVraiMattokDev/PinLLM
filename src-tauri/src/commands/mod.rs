@@ -15,6 +15,7 @@ pub mod shell_tools;
 pub mod soul_cmds;
 pub mod stats;
 pub mod task_cmds;
+pub mod tokrouter_cmds;
 pub mod workspace_cmds;
 
 use std::path::PathBuf;

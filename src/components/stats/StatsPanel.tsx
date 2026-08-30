@@ -4,6 +4,7 @@ import { api } from "@/lib/tauri";
 import { usePinLLMStore } from "@/lib/store";
 import { errorMessage, type ActionKind, type UsageStats } from "@/types";
 import { formatCostUsd, formatNumber, formatTokenCount } from "@/lib/format";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 
 const DAILY_WINDOW = 14;
 
@@ -33,6 +34,8 @@ export default function StatsPanel() {
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const close = () => setOpen(false);
+  const dialogRef = useDialogFocus(open, close);
 
   useEffect(() => {
     if (!open) return;
@@ -62,10 +65,18 @@ export default function StatsPanel() {
     : 0;
 
   return (
-    <div className="modal-overlay" onClick={() => setOpen(false)}>
-      <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-overlay" onClick={close}>
+      <div
+        ref={dialogRef}
+        className="modal modal-lg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stats-dialog-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h3>Statistiques d'usage</h3>
+          <h3 id="stats-dialog-title">Statistiques d'usage</h3>
         </div>
         <div className="modal-body">
           {loading && <div className="stats-empty">Chargement…</div>}
@@ -119,12 +130,18 @@ export default function StatsPanel() {
               )}
 
               <div className="stats-section-title">{DAILY_WINDOW} derniers jours (coût)</div>
-              <div className="daily-bars">
+              <div
+                className="daily-bars"
+                role="list"
+                aria-label={`Coût quotidien des ${DAILY_WINDOW} derniers jours`}
+              >
                 {stats.daily.map((d) => (
                   <div
                     key={d.date}
                     className="bar"
                     title={`${d.date} — ${formatCostUsd(d.costUsd)}`}
+                    role="listitem"
+                    aria-label={`${d.date} : ${formatCostUsd(d.costUsd)}`}
                     style={{ height: `${Math.max(4, (d.costUsd / maxDailyCost) * 64)}px` }}
                   />
                 ))}
@@ -193,7 +210,7 @@ export default function StatsPanel() {
           )}
         </div>
         <div className="modal-footer">
-          <button className="btn btn-primary" onClick={() => setOpen(false)}>
+          <button className="btn btn-primary" onClick={close}>
             Fermer
           </button>
         </div>

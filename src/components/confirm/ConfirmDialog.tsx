@@ -51,13 +51,13 @@ export default function ConfirmDialog() {
         </div>
         <div className="modal-body">
           {pending.path && (
-            <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
+            <p style={{ color: "var(--text-2)", marginTop: 0 }}>
               Fichier : <code>{pending.path}</code>
             </p>
           )}
           <div className="confirm-detail">{pending.detail}</div>
           {isShellCommand && (
-            <p style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 0 }}>
+            <p style={{ color: "var(--text-2)", fontSize: 12, marginBottom: 0 }}>
               Cette commande s'exécute dans le dossier de travail, mais n'est pas confinée à celui-ci comme le
               sont les outils fichiers — relis-la avant d'accepter.
             </p>

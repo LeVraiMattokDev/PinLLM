@@ -137,6 +137,7 @@ export default function ApiKeyField({
         <div className="field-row">
           <input
             type="text"
+            aria-label={`URL de base pour ${provider.name}`}
             placeholder="URL de base (ex. http://localhost:11434/v1)"
             value={baseUrl}
             onChange={(e) => {

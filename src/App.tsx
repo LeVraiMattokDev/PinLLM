@@ -28,6 +28,7 @@ export default function App() {
   const setProvider = usePinLLMStore((s) => s.setProvider);
   const setModel = usePinLLMStore((s) => s.setModel);
   const setMode = usePinLLMStore((s) => s.setMode);
+  const setProductArea = usePinLLMStore((s) => s.setProductArea);
   const settings = usePinLLMStore((s) => s.settings);
   const setSettings = usePinLLMStore((s) => s.setSettings);
   const setSoul = usePinLLMStore((s) => s.setSoul);
@@ -37,8 +38,12 @@ export default function App() {
   const setProductDataLoading = usePinLLMStore((s) => s.setProductDataLoading);
   const setAvailableModels = usePinLLMStore((s) => s.setAvailableModels);
   const setAvailableModelsLoading = usePinLLMStore((s) => s.setAvailableModelsLoading);
+  const setTokRouterEntitlements = usePinLLMStore((s) => s.setTokRouterEntitlements);
   const mode = usePinLLMStore((s) => s.mode);
   const productArea = usePinLLMStore((s) => s.productArea);
+  const tokRouterConfigured = usePinLLMStore(
+    (s) => s.apiKeyStatus.find((item) => item.provider === "tokrouter")?.configured ?? false
+  );
 
   const license = usePinLLMStore((s) => s.license);
   const licenseLoading = usePinLLMStore((s) => s.licenseLoading);
@@ -91,12 +96,43 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!tokRouterConfigured) return;
+    let cancelled = false;
+    const refresh = () => {
+      void api
+        .getTokRouterEntitlements()
+        .then((result) => {
+          if (cancelled) return;
+          const current = usePinLLMStore.getState().tokRouterEntitlements;
+          const keepCurrent =
+            result.status === "unavailable" &&
+            current?.status === "active" &&
+            !!current.expiresAt &&
+            current.expiresAt > Date.now();
+          if (!keepCurrent) setTokRouterEntitlements(result);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [setTokRouterEntitlements, tokRouterConfigured]);
+
+  useEffect(() => {
     void (async () => {
       try {
         const settings = await api.getSettings();
         setSettings(settings);
         const defaultMode = settings.defaultMode;
-        setMode(defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work" ? defaultMode : "work");
+        const initialMode =
+          defaultMode === "chat" || defaultMode === "compare" || defaultMode === "work"
+            ? defaultMode
+            : "work";
+        setMode(initialMode);
+        setProductArea(initialMode === "work" ? "pincode" : "chat");
 
         if (settings.reopenLastWorkspace) {
           const existing = await api.getWorkspace();
@@ -116,7 +152,17 @@ export default function App() {
 
         void api
           .listApiKeyStatus()
-          .then(setApiKeyStatus)
+          .then((statuses) => {
+            setApiKeyStatus(statuses);
+            if (!statuses.some((item) => item.provider === "tokrouter" && item.configured)) {
+              setTokRouterEntitlements({
+                status: "missingKey",
+                featureCodes: [],
+                checkedAt: Date.now(),
+                message: "Connecte une clé TokRouter pour synchroniser les droits.",
+              });
+            }
+          })
           .catch(() => {});
         void api
           .listProviders()
@@ -166,6 +212,14 @@ export default function App() {
     );
   }
 
+  if (!workspaceLoading && !settings.onboardingSeen) {
+    return (
+      <div className="app-shell onboarding-shell">
+        <OnboardingTour />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell app-product-shell">
       <AppSidebar />
@@ -180,9 +234,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {workspaceLoading ? null : !settings.onboardingSeen ? (
-          <OnboardingTour />
-        ) : needsWorkspace ? (
+        {workspaceLoading ? null : needsWorkspace ? (
           <WorkspacePicker />
         ) : conversationArea ? (
           <div className={`main-layout ${mode !== "work" ? "chat-only" : ""}`}>

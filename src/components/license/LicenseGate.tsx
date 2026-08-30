@@ -42,6 +42,7 @@ export default function LicenseGate() {
         disponible).
       </p>
       <textarea
+        aria-label="Clé de licence PinLLM"
         className="license-key-input"
         rows={2}
         placeholder="Colle ici ta clé de licence…"

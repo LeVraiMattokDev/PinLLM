@@ -12,6 +12,8 @@ import { formatDateTime } from "@/lib/format";
 import { errorMessage, type ConversationSummary } from "@/types";
 import { IconChat, IconPlus, IconTrash, IconWork } from "@/components/icons";
 import DangerConfirmModal from "@/components/settings/DangerConfirmModal";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { featuresForEntitlements } from "@/lib/features";
 
 const MODE_LABEL: Record<ConversationSummary["mode"], string> = {
   chat: "Chat",
@@ -26,6 +28,9 @@ export default function HistoryPanel() {
   const agentRunning = usePinLLMStore((s) => s.agentRunning);
   const workspace = usePinLLMStore((s) => s.workspace);
   const setWorkspace = usePinLLMStore((s) => s.setWorkspace);
+  const license = usePinLLMStore((s) => s.license);
+  const tokRouterEntitlements = usePinLLMStore((s) => s.tokRouterEntitlements);
+  const features = featuresForEntitlements(license, tokRouterEntitlements);
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -34,6 +39,8 @@ export default function HistoryPanel() {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [workspaceMismatch, setWorkspaceMismatch] = useState<ConversationSummary | null>(null);
   const [query, setQuery] = useState("");
+  const close = () => setOpen(false);
+  const dialogRef = useDialogFocus(open, close);
 
   // Même forme que StatsPanel.tsx : le fetch vit directement dans l'effect
   // (IIFE async) plutôt que dans un `useCallback` séparé appelé depuis
@@ -73,11 +80,18 @@ export default function HistoryPanel() {
   async function handleOpen(id: string) {
     if (agentRunning || id === conversationId) return;
     const summary = conversations.find((conversation) => conversation.id === id);
+    if (summary?.mode === "work" && !features.has("pinCode")) {
+      setError("Cette conversation PinCode n'est pas autorisée par les droits actifs.");
+      return;
+    }
+    if (summary?.mode === "compare" && !features.has("council")) {
+      setError("Cette conversation Council n'est pas autorisée par les droits actifs.");
+      return;
+    }
     if (
       summary?.mode === "work" &&
       summary.workspaceRoot &&
-      workspace?.root &&
-      summary.workspaceRoot.toLowerCase() !== workspace.root.toLowerCase()
+      summary.workspaceRoot.toLowerCase() !== (workspace?.root ?? "").toLowerCase()
     ) {
       setWorkspaceMismatch(summary);
       return;
@@ -141,10 +155,18 @@ export default function HistoryPanel() {
   }
 
   return (
-    <div className="modal-overlay" onClick={() => setOpen(false)}>
-      <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-overlay" onClick={close}>
+      <div
+        ref={dialogRef}
+        className="modal modal-lg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="history-dialog-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h3>Historique des conversations</h3>
+          <h3 id="history-dialog-title">Historique des conversations</h3>
         </div>
         <div className="modal-body">
           <button className="btn btn-primary history-new-btn" onClick={handleNew} disabled={agentRunning}>
@@ -152,6 +174,7 @@ export default function HistoryPanel() {
             Nouvelle conversation
           </button>
           <input
+            aria-label="Rechercher dans l'historique"
             className="select-inline history-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -178,23 +201,30 @@ export default function HistoryPanel() {
                 <li
                   key={c.id}
                   className={`history-row ${c.id === conversationId ? "active" : ""}`}
-                  onClick={() => void handleOpen(c.id)}
                   aria-disabled={agentRunning}
                 >
-                  <span className="history-mode-icon" title={MODE_LABEL[c.mode]}>
-                    {c.mode === "chat" || c.mode === "compare" ? (
-                      <IconChat width={14} height={14} />
-                    ) : (
-                      <IconWork width={14} height={14} />
-                    )}
-                  </span>
-                  <div className="history-row-main">
-                    <div className="history-row-title">{c.title}</div>
-                    <div className="history-row-meta">
-                      {MODE_LABEL[c.mode]} · {c.provider}
-                      {c.workspaceName ? ` · ${c.workspaceName}` : ""} · {formatDateTime(c.updatedAt)}
+                  <button
+                    type="button"
+                    className="history-row-open"
+                    onClick={() => void handleOpen(c.id)}
+                    disabled={agentRunning || busyId === c.id}
+                    aria-current={c.id === conversationId ? "true" : undefined}
+                  >
+                    <span className="history-mode-icon" title={MODE_LABEL[c.mode]}>
+                      {c.mode === "chat" || c.mode === "compare" ? (
+                        <IconChat width={14} height={14} />
+                      ) : (
+                        <IconWork width={14} height={14} />
+                      )}
+                    </span>
+                    <div className="history-row-main">
+                      <div className="history-row-title">{c.title}</div>
+                      <div className="history-row-meta">
+                        {MODE_LABEL[c.mode]} · {c.provider}
+                        {c.workspaceName ? ` · ${c.workspaceName}` : ""} · {formatDateTime(c.updatedAt)}
+                      </div>
                     </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     className="icon-btn history-delete-btn"
@@ -213,7 +243,7 @@ export default function HistoryPanel() {
           )}
         </div>
         <div className="modal-footer">
-          <button className="btn btn-ghost" onClick={() => setOpen(false)}>
+          <button className="btn btn-ghost" onClick={close}>
             Fermer
           </button>
         </div>
