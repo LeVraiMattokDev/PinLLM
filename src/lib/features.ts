@@ -46,10 +46,22 @@ const PRO = new Set<ProductFeature>([
 ]);
 const TEAM = new Set<ProductFeature>([...PRO, "sharedWorkspaces", "roles", "sharedBudgets", "auditLogs"]);
 
+/**
+ * Édition déduite de la seule licence locale, utilisée quand aucun droit signé
+ * par TokRouter n'est disponible.
+ *
+ * La licence locale ne porte aucune notion d'édition : `LicenseStatus` ne
+ * contient que `state`/`reason`/`lastVerifiedAt`/`offlineGrace` (voir la note
+ * de contrat sur le type). Elle répond donc à « cette installation est-elle
+ * activée ? », jamais à « à quel palier ? ». Une version précédente lisait un
+ * `license.edition` que le backend n'envoie pas : la branche « free » était
+ * morte et toute licence valide donnait « pro ». Le comportement est inchangé,
+ * il est simplement écrit tel qu'il est.
+ *
+ * Le palier réel vient de `featuresForEntitlements`, à partir du contrat signé.
+ */
 export function editionFromLicense(license: LicenseStatus): Edition {
-  if (license.edition === "team") return "team";
-  if (license.state === "valid") return license.edition === "free" ? "free" : "pro";
-  return "free";
+  return license.state === "valid" ? "pro" : "free";
 }
 
 export function hasFeature(edition: Edition, feature: ProductFeature): boolean {

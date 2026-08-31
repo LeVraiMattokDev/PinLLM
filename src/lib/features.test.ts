@@ -7,6 +7,23 @@ describe("centralized product entitlements", () => {
     expect(editionFromLicense({ state: "valid" })).toBe("pro");
   });
 
+  /**
+   * `LicenseStatus` ne porte pas d'édition — le backend Rust n'en sérialise
+   * aucune. Ce test fige le contrat réel : seuls `state`/`reason`/
+   * `lastVerifiedAt`/`offlineGrace` circulent, et l'édition vient des droits
+   * signés par TokRouter. Ré-ajouter un `edition?` sur `LicenseStatus` ferait
+   * échouer la compilation ici, ce qui est exactement le but : c'est ce champ
+   * fantôme qui rendait la branche « free » morte et promouvait en « pro »
+   * toute licence valide sans que personne ne le voie.
+   */
+  it("derives the tier from the licence state alone, never from a phantom edition field", () => {
+    expect(editionFromLicense({ state: "valid", offlineGrace: true })).toBe("pro");
+    expect(editionFromLicense({ state: "invalid", reason: "Licence expirée" })).toBe("free");
+    expect(editionFromLicense({ state: "none" })).toBe("free");
+    // @ts-expect-error `edition` n'existe pas sur LicenseStatus — voir la note de contrat sur le type.
+    expect(editionFromLicense({ state: "valid", edition: "free" })).toBe("pro");
+  });
+
   it("keeps Team-only capabilities out of Pro", () => {
     expect(hasFeature("pro", "pinCode")).toBe(true);
     expect(hasFeature("pro", "sharedWorkspaces")).toBe(false);
@@ -53,7 +70,7 @@ describe("centralized product entitlements", () => {
 
   it("treats expired or empty signed grants as Free instead of inferring Pro rights", () => {
     const expired = featuresForEntitlements(
-      { state: "valid", edition: "pro" },
+      { state: "valid" },
       {
         status: "active",
         edition: "pro",
@@ -65,7 +82,7 @@ describe("centralized product entitlements", () => {
     expect(expired.has("pinCode")).toBe(false);
 
     const empty = featuresForEntitlements(
-      { state: "valid", edition: "pro" },
+      { state: "valid" },
       { status: "active", edition: "pro", featureCodes: [], checkedAt: Date.now() }
     );
     expect(empty.has("pinCode")).toBe(false);
