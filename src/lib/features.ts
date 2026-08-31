@@ -88,8 +88,31 @@ export function featuresForEntitlements(
     // baseline implicite à partir du nom de l'édition.
     return new Set(requested);
   }
+  // Contrat actif mais expiré, ou verdict négatif explicite : aucun droit.
   if (tokRouterEntitlements?.status === "active") return FREE;
   if (tokRouterEntitlements?.status === "inactive") return FREE;
+
+  // TokRouter fait autorité mais n'a rien pu attester : on ferme.
+  //
+  // C'est le cas « injoignable », et le repli sur la licence locale y était une
+  // porte ouverte : il suffisait de résilier — TokRouter répond alors
+  // `inactive`, ce qui purge le cache — puis de couper l'accès au domaine, par
+  // une entrée `hosts` ou en travaillant hors ligne. Le statut passait à
+  // `unavailable`, la licence locale reprenait la main, et l'édition Pro
+  // complète revenait. Le verdict négatif était effacé par l'absence de
+  // réseau, c'est-à-dire par la seule chose que l'utilisateur contrôle.
+  //
+  // L'usage hors ligne légitime reste couvert en amont, côté Rust : un contrat
+  // signé et encore dans sa fenêtre de grâce est rendu avec le statut `active`
+  // et ne passe jamais par ici (voir `tokrouter.rs::cached_entitlement`).
+  // Arriver jusqu'à cette ligne signifie donc qu'aucun contrat valide n'a pu
+  // être présenté — ni en ligne, ni depuis le cache.
+  if (tokRouterEntitlements?.status === "unavailable") return FREE;
+
+  // Aucune intégration TokRouter en jeu (`null`, ou aucune clé connectée) :
+  // la licence locale décide seule. C'est le cas d'une installation autonome,
+  // qui ne doit rien perdre parce qu'un service qu'elle n'utilise pas est
+  // injoignable.
   const edition = editionFromLicense(license);
   return edition === "team" ? TEAM : edition === "pro" ? PRO : FREE;
 }

@@ -57,6 +57,43 @@ describe("centralized product entitlements", () => {
     expect(inactive.has("manualModels")).toBe(true);
   });
 
+  /**
+   * Régression pour un contournement complet du paiement : il suffisait de
+   * résilier — TokRouter répond alors `inactive`, ce qui purge le cache — puis
+   * de rendre le domaine injoignable (entrée `hosts`, machine hors ligne). Le
+   * statut passait à `unavailable`, la licence locale reprenait la main, et
+   * l'édition Pro complète revenait. Le verdict négatif était effacé par
+   * l'absence de réseau, la seule chose que l'utilisateur contrôle.
+   */
+  it("does not restore Pro when TokRouter cannot be reached", () => {
+    const unreachable = featuresForEntitlements(
+      { state: "valid" },
+      { status: "unavailable", featureCodes: [], checkedAt: Date.now() }
+    );
+    expect(unreachable.has("pinCode")).toBe(false);
+    expect(unreachable.has("council")).toBe(false);
+    // Le socle gratuit reste acquis : on ferme les fonctions payantes, on ne
+    // rend pas l'application inutilisable.
+    expect(unreachable.has("manualModels")).toBe(true);
+    expect(unreachable.has("localModels")).toBe(true);
+  });
+
+  /**
+   * L'autre versant : une installation autonome, sans clé TokRouter connectée,
+   * ne doit rien perdre parce qu'un service qu'elle n'utilise pas est
+   * injoignable. C'est ce qui distingue `missingKey`/`null` de `unavailable`.
+   */
+  it("still honours a standalone licence when no TokRouter key is connected", () => {
+    const noKey = featuresForEntitlements(
+      { state: "valid" },
+      { status: "missingKey", featureCodes: [], checkedAt: Date.now() }
+    );
+    expect(noKey.has("pinCode")).toBe(true);
+
+    const noIntegration = featuresForEntitlements({ state: "valid" }, null);
+    expect(noIntegration.has("pinCode")).toBe(true);
+  });
+
   it("honours every code of the shared vocabulary, so a new feature is never silently dropped", () => {
     // Régression : la liste filtrant les codes reçus était écrite une seconde
     // fois à la main. Un code ajouté au vocabulaire mais oublié dans ce filtre
