@@ -8,9 +8,10 @@
 //! ligne réussie est mise en cache pendant `RECHECK_INTERVAL_SECS` avant
 //! de recontacter le serveur ; si la revérification échoue pour une raison
 //! réseau (pas de connexion), la dernière validation en cache continue
-//! d'être honorée indéfiniment (hors-ligne toléré) — seul un verdict
-//! explicite du serveur (clé introuvable/inactive/expirée/etc.) invalide
-//! immédiatement la licence.
+//! d'être honorée pendant `OFFLINE_GRACE_SECS`, puis la licence retombe en
+//! `invalid` faute de confirmation. Un verdict explicite du serveur (clé
+//! introuvable/inactive/expirée/etc.) l'invalide immédiatement, sans attendre
+//! la fin de cette fenêtre.
 
 use std::path::PathBuf;
 
@@ -25,6 +26,27 @@ use crate::state::AppState;
 /// Revérifie en ligne au plus une fois par semaine ; entre-temps, la
 /// dernière validation réussie est honorée sans appel réseau.
 const RECHECK_INTERVAL_SECS: i64 = 7 * 24 * 3600;
+
+/// Durée maximale pendant laquelle une licence reste valide sans qu'une seule
+/// vérification en ligne n'ait abouti.
+///
+/// La tolérance hors ligne était auparavant illimitée : passé le premier
+/// enregistrement, il suffisait que le serveur reste injoignable — coupure
+/// réseau, entrée `hosts`, machine hors ligne — pour que la licence soit
+/// honorée indéfiniment. Seul un verdict explicite du serveur pouvait
+/// l'invalider, verdict qu'il suffisait d'empêcher d'arriver. Une résiliation
+/// ou un remboursement n'était donc jamais constaté.
+///
+/// Trente jours laissent largement de quoi travailler hors connexion, tout en
+/// garantissant qu'une licence révoquée finit par cesser de fonctionner.
+///
+/// Portée réelle de ce contrôle : `license.json` n'est pas signé (voir le
+/// commentaire de module), donc `last_verified_at` reste réinscriptible à la
+/// main. Cette borne ferme la dérive accidentelle et l'usage prolongé après
+/// résiliation ; elle n'arrête pas quelqu'un qui édite délibérément le fichier.
+/// La garantie cryptographique, elle, vit dans les droits signés par TokRouter
+/// (`tokrouter.rs`), vérifiés contre des clés épinglées dans le binaire.
+const OFFLINE_GRACE_SECS: i64 = 30 * 24 * 3600;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredLicense {
@@ -185,12 +207,22 @@ pub async fn get_license_status(app: AppHandle, state: State<'_, AppState>) -> A
             invalid_status(result.reason(), Some(stored.last_verified_at))
         }
         Err(_) => {
-            // Serveur injoignable : on tolère le hors-ligne et on fait
-            // confiance à la dernière validation réussie, sans limite de
-            // temps — seul un verdict explicite du serveur invalide la
-            // licence (voir le commentaire en tête de fichier).
-            *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
-            valid_status(stored.last_verified_at, true)
+            // Serveur injoignable : on honore la dernière validation réussie,
+            // mais seulement à l'intérieur de la fenêtre de grâce. Au-delà,
+            // l'absence de confirmation devient elle-même le verdict — sinon
+            // il suffit d'empêcher le serveur de répondre pour qu'une licence
+            // résiliée ne le soit jamais (voir `OFFLINE_GRACE_SECS`).
+            let offline_for = now() - stored.last_verified_at;
+            if (0..OFFLINE_GRACE_SECS).contains(&offline_for) {
+                *state.license.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                valid_status(stored.last_verified_at, true)
+            } else {
+                *state.license.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                invalid_status(
+                    Some("Licence non revérifiée depuis plus de 30 jours — reconnecte-toi pour la confirmer."),
+                    Some(stored.last_verified_at),
+                )
+            }
         }
     };
     Ok(status)

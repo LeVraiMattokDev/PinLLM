@@ -7,6 +7,23 @@ describe("centralized product entitlements", () => {
     expect(editionFromLicense({ state: "valid" })).toBe("pro");
   });
 
+  /**
+   * `LicenseStatus` ne porte pas d'édition — le backend Rust n'en sérialise
+   * aucune. Ce test fige le contrat réel : seuls `state`/`reason`/
+   * `lastVerifiedAt`/`offlineGrace` circulent, et l'édition vient des droits
+   * signés par TokRouter. Ré-ajouter un `edition?` sur `LicenseStatus` ferait
+   * échouer la compilation ici, ce qui est exactement le but : c'est ce champ
+   * fantôme qui rendait la branche « free » morte et promouvait en « pro »
+   * toute licence valide sans que personne ne le voie.
+   */
+  it("derives the tier from the licence state alone, never from a phantom edition field", () => {
+    expect(editionFromLicense({ state: "valid", offlineGrace: true })).toBe("pro");
+    expect(editionFromLicense({ state: "invalid", reason: "Licence expirée" })).toBe("free");
+    expect(editionFromLicense({ state: "none" })).toBe("free");
+    // @ts-expect-error `edition` n'existe pas sur LicenseStatus — voir la note de contrat sur le type.
+    expect(editionFromLicense({ state: "valid", edition: "free" })).toBe("pro");
+  });
+
   it("keeps Team-only capabilities out of Pro", () => {
     expect(hasFeature("pro", "pinCode")).toBe(true);
     expect(hasFeature("pro", "sharedWorkspaces")).toBe(false);
@@ -40,6 +57,43 @@ describe("centralized product entitlements", () => {
     expect(inactive.has("manualModels")).toBe(true);
   });
 
+  /**
+   * Régression pour un contournement complet du paiement : il suffisait de
+   * résilier — TokRouter répond alors `inactive`, ce qui purge le cache — puis
+   * de rendre le domaine injoignable (entrée `hosts`, machine hors ligne). Le
+   * statut passait à `unavailable`, la licence locale reprenait la main, et
+   * l'édition Pro complète revenait. Le verdict négatif était effacé par
+   * l'absence de réseau, la seule chose que l'utilisateur contrôle.
+   */
+  it("does not restore Pro when TokRouter cannot be reached", () => {
+    const unreachable = featuresForEntitlements(
+      { state: "valid" },
+      { status: "unavailable", featureCodes: [], checkedAt: Date.now() }
+    );
+    expect(unreachable.has("pinCode")).toBe(false);
+    expect(unreachable.has("council")).toBe(false);
+    // Le socle gratuit reste acquis : on ferme les fonctions payantes, on ne
+    // rend pas l'application inutilisable.
+    expect(unreachable.has("manualModels")).toBe(true);
+    expect(unreachable.has("localModels")).toBe(true);
+  });
+
+  /**
+   * L'autre versant : une installation autonome, sans clé TokRouter connectée,
+   * ne doit rien perdre parce qu'un service qu'elle n'utilise pas est
+   * injoignable. C'est ce qui distingue `missingKey`/`null` de `unavailable`.
+   */
+  it("still honours a standalone licence when no TokRouter key is connected", () => {
+    const noKey = featuresForEntitlements(
+      { state: "valid" },
+      { status: "missingKey", featureCodes: [], checkedAt: Date.now() }
+    );
+    expect(noKey.has("pinCode")).toBe(true);
+
+    const noIntegration = featuresForEntitlements({ state: "valid" }, null);
+    expect(noIntegration.has("pinCode")).toBe(true);
+  });
+
   it("honours every code of the shared vocabulary, so a new feature is never silently dropped", () => {
     // Régression : la liste filtrant les codes reçus était écrite une seconde
     // fois à la main. Un code ajouté au vocabulaire mais oublié dans ce filtre
@@ -53,7 +107,7 @@ describe("centralized product entitlements", () => {
 
   it("treats expired or empty signed grants as Free instead of inferring Pro rights", () => {
     const expired = featuresForEntitlements(
-      { state: "valid", edition: "pro" },
+      { state: "valid" },
       {
         status: "active",
         edition: "pro",
@@ -65,7 +119,7 @@ describe("centralized product entitlements", () => {
     expect(expired.has("pinCode")).toBe(false);
 
     const empty = featuresForEntitlements(
-      { state: "valid", edition: "pro" },
+      { state: "valid" },
       { status: "active", edition: "pro", featureCodes: [], checkedAt: Date.now() }
     );
     expect(empty.has("pinCode")).toBe(false);

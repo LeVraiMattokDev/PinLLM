@@ -16,6 +16,8 @@ import type {
   ToolCall,
   ToolSpec,
   TokRouterToolPermission,
+  BudgetPolicy,
+  UsageStats,
 } from "@/types";
 import { CONFIRMATION_REQUIRED, errorMessage } from "@/types";
 import { TOOL_NAME_TO_KIND, TOOL_SPECS } from "./tools";
@@ -429,6 +431,32 @@ function recordStat(kind: ActionKind, status: "success" | "error" | "rejected"):
   void api.recordActionStat(kind, status).catch(() => {});
 }
 
+/**
+ * Du contenu non fiable est-il encore lisible par le modèle ?
+ *
+ * La fenêtre examinée est celle que le modèle voit réellement — la sortie de
+ * `prepareContext` — et non le seul tour en cours. La version précédente
+ * découpait à partir du dernier message utilisateur : une injection déposée au
+ * tour N sortait du champ dès que la personne écrivait à nouveau, alors que le
+ * texte hostile, lui, restait bel et bien dans le contexte envoyé au modèle.
+ *
+ * L'escalade était directe. Tour N : l'agent lit un fichier piégé, le garde est
+ * actif, les actions sont confirmées. Tour N+1 : la personne pose une question
+ * anodine, le garde retombe faute de sortie d'outil dans ce tour-ci — et
+ * l'instruction injectée, toujours présente en contexte, s'exécute sans
+ * confirmation dès lors que le mode automatique est activé.
+ *
+ * Se caler sur `prepareContext` donne la borne juste : tant que le contenu est
+ * visible du modèle, le garde tient ; une fois compacté hors du contexte (les
+ * sorties d'outils ne survivent pas au résumé, seuls les échanges
+ * utilisateur/assistant y sont repris), il retombe légitimement.
+ */
+export function untrustedContentIsVisible(messages: ChatMessage[], settings: AppSettings): boolean {
+  return prepareContext(messages, settings).some(
+    (message) => !!message.attachments?.length || message.role === "tool"
+  );
+}
+
 function hasUntrustedContext(): boolean {
   const state = usePinLLMStore.getState();
   const workspaceRoot = state.workspace?.root;
@@ -438,11 +466,7 @@ function hasUntrustedContext(): boolean {
       item.sourceTrust === "untrusted" &&
       (item.workspaceIds.length === 0 || (!!workspaceRoot && item.workspaceIds.includes(workspaceRoot)))
   );
-  const lastUserIndex = state.messages.map((message) => message.role).lastIndexOf("user");
-  const currentTurn = state.messages.slice(Math.max(0, lastUserIndex));
-  return (
-    untrustedVault || currentTurn.some((message) => !!message.attachments?.length || message.role === "tool")
-  );
+  return untrustedVault || untrustedContentIsVisible(state.messages, state.settings);
 }
 
 async function runTool(toolCall: ToolCall): Promise<string> {
@@ -1025,6 +1049,84 @@ export async function replayAssistantMessage(
   }
 }
 
+/**
+ * La politique de budget autorise-t-elle un nouvel appel ?
+ *
+ * Elle n'était appliquée nulle part de façon fiable. `perRequestLimit` et
+ * `minimumQualityTarget` ne partaient qu'à `route_model` — que le profil
+ * « manuel » ne convoque jamais, puisqu'il sort de `resolveTarget` sur une
+ * simple correspondance de mots-clés. Quant à `monthlyGlobal`,
+ * `providerLimits`, `modelLimits` et `nearLimitBehavior`, ils n'étaient lus par
+ * aucun chemin, ni en TypeScript ni côté Rust : l'écran Budget laissait poser
+ * des plafonds que rien ne faisait respecter, et « Bloquer les nouvelles
+ * requêtes » ne bloquait rien.
+ *
+ * Ce contrôle est volontairement placé après `resolveTarget` et avant l'envoi :
+ * c'est le seul point que les deux profils de routage traversent, et le seul où
+ * le modèle visé est connu.
+ *
+ * Les dépenses sans prix connu (`costUsd` absent — modèle hors table de prix)
+ * ne sont pas comptées comme nulles : elles restent hors du total, ce qui est
+ * la même règle prudente qu'ailleurs, et `hasUnpricedModels` sert déjà à le
+ * signaler dans l'interface.
+ */
+export function budgetVerdict(
+  policy: BudgetPolicy,
+  stats: Pick<UsageStats, "monthCostUsd" | "byModel">,
+  target: { provider: string; model: string } | undefined
+): { allowed: true } | { allowed: false; reason: string } {
+  const money = (amount: number) => `${amount.toFixed(2)} ${policy.currency || "USD"}`;
+
+  if (typeof policy.monthlyGlobal === "number" && policy.monthlyGlobal > 0) {
+    if (stats.monthCostUsd >= policy.monthlyGlobal) {
+      return {
+        allowed: false,
+        reason: `Plafond mensuel atteint : ${money(stats.monthCostUsd)} sur ${money(policy.monthlyGlobal)}. Ajuste le budget dans Produit → Budget pour continuer.`,
+      };
+    }
+    // « Bloquer les nouvelles requêtes » agit au seuil d'alerte, pas seulement
+    // au plafond : c'est ce que le réglage annonce.
+    if (policy.nearLimitBehavior === "block" && policy.warningThresholdPct > 0) {
+      const threshold = (policy.monthlyGlobal * policy.warningThresholdPct) / 100;
+      if (stats.monthCostUsd >= threshold) {
+        return {
+          allowed: false,
+          reason: `Seuil d'alerte atteint (${policy.warningThresholdPct} % de ${money(policy.monthlyGlobal)}) et le budget est réglé sur « bloquer les nouvelles requêtes ».`,
+        };
+      }
+    }
+  }
+
+  if (!target) return { allowed: true };
+
+  const spentBy = (match: (stat: UsageStats["byModel"][number]) => boolean) =>
+    stats.byModel.filter(match).reduce((total, stat) => total + (stat.costUsd ?? 0), 0);
+
+  const providerLimit = policy.providerLimits[target.provider];
+  if (typeof providerLimit === "number" && providerLimit > 0) {
+    const spent = spentBy((stat) => stat.provider === target.provider);
+    if (spent >= providerLimit) {
+      return {
+        allowed: false,
+        reason: `Plafond atteint pour ${target.provider} : ${money(spent)} sur ${money(providerLimit)}.`,
+      };
+    }
+  }
+
+  const modelLimit = policy.modelLimits[target.model];
+  if (typeof modelLimit === "number" && modelLimit > 0) {
+    const spent = spentBy((stat) => stat.model === target.model);
+    if (spent >= modelLimit) {
+      return {
+        allowed: false,
+        reason: `Plafond atteint pour ${target.model} : ${money(spent)} sur ${money(modelLimit)}.`,
+      };
+    }
+  }
+
+  return { allowed: true };
+}
+
 async function resolveTarget(
   userText: string,
   attachments: Attachment[]
@@ -1103,6 +1205,25 @@ export async function sendUserMessage(userText: string, attachments: Attachment[
 
   try {
     const route = await resolveTarget(userText, attachments);
+
+    // Contrôle du budget une fois la cible connue, quel que soit le profil de
+    // routage. Les statistiques sont relues ici plutôt que prises dans le store
+    // pour que le plafond porte sur la dépense réelle, y compris celle du tour
+    // précédent. Un échec de lecture ne bloque pas : refuser d'envoyer parce
+    // que le compteur est illisible serait pire que de laisser passer.
+    const budget = await api
+      .getUsageStats(31)
+      .then((stats) => budgetVerdict(usePinLLMStore.getState().productData.budgetPolicy, stats, route))
+      .catch(() => ({ allowed: true }) as const);
+    if (!budget.allowed) {
+      usePinLLMStore.getState().addMessage({
+        role: "assistant",
+        content: budget.reason,
+        isError: true,
+      });
+      return;
+    }
+
     if (store.mode === "compare") {
       await sendComparisonMessage();
     } else if (store.mode === "chat") {

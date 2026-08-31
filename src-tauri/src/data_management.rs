@@ -136,9 +136,36 @@ pub fn import(app: &AppHandle, payload: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Transcriptions laissées à côté du magasin courant par des chemins de
+/// reprise, et qu'un effacement doit emporter aussi.
+///
+/// `conversations.json` est l'ancien magasin d'un seul tenant.
+/// `migrate_legacy_if_needed` ne le supprime pas après reprise : il le
+/// *renomme* en `.json.migrated`, ce qui est le bon réflexe pour ne pas perdre
+/// de données sur une migration ratée, mais laisse une copie intégrale des
+/// échanges sur le disque. `conversations.rs` écarte de même un index illisible
+/// en `.json.bak` plutôt que de le jeter.
+///
+/// Aucun de ces fichiers n'était couvert par l'effacement : après avoir cliqué
+/// « Effacer les données locales », la totalité des conversations d'avant la
+/// migration restait lisible dans le dossier de l'application. Un effacement
+/// qui n'efface pas est pire qu'une absence d'effacement, parce qu'on cesse de
+/// s'en méfier.
+const LEGACY_TRANSCRIPTS: &[&str] = &[
+    "conversations.json",
+    "conversations.json.migrated",
+    "conversations.json.bak",
+];
+
 pub fn clear(app: &AppHandle) -> AppResult<()> {
     let base = app_data(app)?;
     for name in ROOT_FILES {
+        let path = base.join(name);
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+    }
+    for name in LEGACY_TRANSCRIPTS {
         let path = base.join(name);
         if path.exists() {
             std::fs::remove_file(path)?;
@@ -148,6 +175,9 @@ pub fn clear(app: &AppHandle) -> AppResult<()> {
     if conversations.exists() {
         std::fs::remove_dir_all(conversations)?;
     }
+    // La licence et le cache de droits sont délibérément conservés : effacer
+    // ses données n'est pas se désactiver. `license.json` est d'ailleurs déjà
+    // exclu de la sauvegarde pour la même raison.
     Ok(())
 }
 
@@ -161,5 +191,21 @@ mod tests {
         assert!(allowed("conversations/index.json"));
         assert!(!allowed("license.json"));
         assert!(!allowed("../settings.json"));
+    }
+
+    /// L'effacement doit couvrir les transcriptions laissées par les chemins de
+    /// reprise, pas seulement le magasin courant. `migrate_legacy_if_needed`
+    /// renomme l'ancien magasin en `.json.migrated` au lieu de le supprimer :
+    /// sans cette liste, une copie intégrale des conversations survivait à
+    /// « Effacer les données locales ».
+    #[test]
+    fn legacy_transcripts_are_covered_by_the_erase_path() {
+        assert!(LEGACY_TRANSCRIPTS.contains(&"conversations.json"));
+        assert!(LEGACY_TRANSCRIPTS.contains(&"conversations.json.migrated"));
+        assert!(LEGACY_TRANSCRIPTS.contains(&"conversations.json.bak"));
+        // La licence n'est pas une donnée de conversation : effacer ses données
+        // ne doit pas désactiver l'application.
+        assert!(!LEGACY_TRANSCRIPTS.contains(&"license.json"));
+        assert!(!ROOT_FILES.contains(&"license.json"));
     }
 }

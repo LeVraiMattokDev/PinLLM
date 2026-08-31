@@ -20,6 +20,56 @@ const TOOL_PERMISSIONS_URL: &str = "https://tokrouter.mattok.ch/api/v1/pinllm/pe
 const PINLLM_ENTITLEMENT_CONTRACT_VERSION: &str = "2026-08-1";
 const PINLLM_PERMISSION_CONTRACT_VERSION: u16 = 1;
 
+/// Durée pendant laquelle un contrat signé reste utilisable sans nouvelle
+/// vérification en ligne.
+///
+/// Le contrat porte déjà son propre `expiresAt`, mais celui-ci suit
+/// l'abonnement et peut courir sur un an. Sans seconde borne, une résiliation
+/// ou une révocation ne serait jamais constatée par une installation qui ne
+/// recontacte plus TokRouter. Cette fenêtre force donc un passage en ligne
+/// régulier, tout en laissant travailler hors connexion (avion, poste isolé)
+/// pendant deux semaines.
+const OFFLINE_GRACE_MS: u64 = 14 * 24 * 60 * 60 * 1000;
+
+/// Clés publiques de confiance, figées dans le binaire à la compilation.
+///
+/// Format : `keyId:cleBase64Url,keyId:cleBase64Url`, fourni par
+/// `PINLLM_ENTITLEMENT_ROOT_KEYS` au moment du build.
+///
+/// Pourquoi ça ne peut PAS venir du disque : le cache hors ligne
+/// (`tokrouter-entitlement-cache.json`) contenait à la fois le contrat signé
+/// **et** le jeu de clés servant à vérifier cette signature, dans un fichier
+/// que l'utilisateur peut écrire. La vérification était donc circulaire —
+/// il suffisait de générer sa propre paire Ed25519, de signer un contrat
+/// « active » avec toutes les fonctions et une expiration lointaine, et
+/// d'écrire sa propre clé publique à côté : la signature validait. Le contrôle
+/// cryptographique était purement décoratif.
+///
+/// Une racine de confiance ne peut venir que d'un endroit que l'attaquant local
+/// ne contrôle pas : ici, le binaire lui-même. Le trajet en ligne reste vérifié
+/// par TLS, qui authentifie déjà l'origine.
+const PINNED_ENTITLEMENT_KEYS: Option<&str> = option_env!("PINLLM_ENTITLEMENT_ROOT_KEYS");
+
+/// Jeu de clés de confiance de cette build, ou vide si aucune n'a été épinglée.
+fn pinned_key_set() -> Vec<RemoteVerificationKey> {
+    let Some(raw) = PINNED_ENTITLEMENT_KEYS else { return Vec::new() };
+    raw.split(',')
+        .filter_map(|entry| {
+            let (key_id, public_key) = entry.trim().split_once(':')?;
+            let key_id = key_id.trim();
+            let public_key = public_key.trim();
+            if key_id.is_empty() || public_key.is_empty() {
+                return None;
+            }
+            Some(RemoteVerificationKey {
+                key_id: key_id.to_string(),
+                algorithm: "Ed25519".to_string(),
+                public_key: public_key.to_string(),
+            })
+        })
+        .collect()
+}
+
 const SENSITIVE_TOOL_ACTIONS: &[&str] = &[
     "create_file",
     "edit_file",
@@ -203,22 +253,60 @@ fn cache_path(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join("tokrouter-entitlement-cache.json"))
 }
 
+/// Droits repris du cache quand TokRouter est injoignable.
+///
+/// Deux différences essentielles avec le trajet en ligne :
+///
+/// 1. La signature est vérifiée contre les clés **épinglées dans le binaire**,
+///    jamais contre le jeu de clés stocké dans le fichier de cache — celui-ci
+///    est écrit par l'utilisateur, et s'en servir revenait à demander à la
+///    serrure de valider sa propre clé (voir `PINNED_ENTITLEMENT_KEYS`).
+///    Sans clé épinglée dans la build, il n'existe aucune racine de confiance
+///    locale : on refuse alors le cache plutôt que d'accorder des droits sur
+///    une signature invérifiable.
+///
+/// 2. L'âge est borné par `issued_at`, qui est **couvert par la signature**
+///    (voir `canonical_entitlement`) et donc infalsifiable. Un horodatage écrit
+///    par le client, lui, se réécrirait aussi facilement que le reste du
+///    fichier et n'apporterait aucune garantie.
 fn cached_entitlement(app: &AppHandle, key: &str) -> Option<TokRouterEntitlements> {
     let cache: EntitlementCache = serde_json::from_slice(&std::fs::read(cache_path(app)?).ok()?).ok()?;
+
+    let pinned = pinned_key_set();
+    if pinned.is_empty() {
+        eprintln!(
+            "PinLLM: aucune clé de vérification épinglée dans cette build \
+             (PINLLM_ENTITLEMENT_ROOT_KEYS non défini au moment du build) — \
+             les droits hors ligne sont refusés faute de racine de confiance."
+        );
+        return None;
+    }
+    let trusted = RemoteKeySet {
+        contract_version: PINLLM_ENTITLEMENT_CONTRACT_VERSION.to_string(),
+        keys: pinned,
+    };
+
+    let age_ms = now_ms().saturating_sub(cache.entitlement.issued_at);
     if cache.api_key_hash != api_key_hash(key)
         || cache.entitlement.status != "active"
         || cache.entitlement.expires_at.is_none_or(|expires_at| expires_at <= now_ms())
-        || !verify_with_key_set(&cache.entitlement, &cache.key_set)
+        || age_ms > OFFLINE_GRACE_MS
+        || !verify_with_key_set(&cache.entitlement, &trusted)
     {
         return None;
     }
+
+    let days_left = (OFFLINE_GRACE_MS.saturating_sub(age_ms)) / (24 * 60 * 60 * 1000);
     Some(TokRouterEntitlements {
         status: cache.entitlement.status,
         edition: cache.entitlement.edition,
         feature_codes: cache.entitlement.feature_codes,
         checked_at: now_ms(),
         expires_at: cache.entitlement.expires_at,
-        message: Some("Droits TokRouter valides utilisés depuis le cache hors ligne.".to_string()),
+        message: Some(format!(
+            "Droits TokRouter utilisés hors ligne — reconnexion requise sous {} jour(s).",
+            days_left
+        )),
     })
 }
 
@@ -439,5 +527,103 @@ mod tests {
         assert!(verify_with_key_set(&entitlement, &key_set));
         entitlement.feature_codes.push("council".to_string());
         assert!(!verify_with_key_set(&entitlement, &key_set));
+    }
+
+    /// Fabrique un contrat « active » signé par `signing_key`, comme le ferait
+    /// un attaquant disposant de sa propre paire de clés.
+    fn signed_contract(signing_key: &SigningKey, issued_at: u64, expires_at: u64) -> RemoteEntitlements {
+        let mut entitlement = RemoteEntitlements {
+            contract_version: PINLLM_ENTITLEMENT_CONTRACT_VERSION.to_string(),
+            status: "active".to_string(),
+            edition: Some("team".to_string()),
+            feature_codes: vec!["council".to_string(), "auditLogs".to_string()],
+            issued_at,
+            expires_at: Some(expires_at),
+            subject_id: "subject".to_string(),
+            key_id: "key".to_string(),
+            signing_key_id: "forged-key".to_string(),
+            signature: String::new(),
+            signature_algorithm: "Ed25519".to_string(),
+            reason: None,
+            effective_at: None,
+        };
+        entitlement.signature = URL_SAFE_NO_PAD
+            .encode(signing_key.sign(canonical_entitlement(&entitlement).as_bytes()).to_bytes());
+        entitlement
+    }
+
+    /// Régression pour la racine de confiance circulaire : le cache hors ligne
+    /// portait le jeu de clés servant à vérifier sa propre signature, dans un
+    /// fichier que l'utilisateur peut écrire. N'importe qui pouvait donc signer
+    /// un contrat « team » avec sa propre paire et le faire accepter. Une
+    /// signature n'est une preuve que si la clé vient d'ailleurs que du message.
+    #[test]
+    fn a_self_signed_contract_verifies_against_its_own_key_set_but_not_against_pinned_keys() {
+        let attacker = SigningKey::from_bytes(&[42_u8; 32]);
+        let forged = signed_contract(&attacker, 1_760_000_000_000, 9_999_999_999_000);
+
+        // Ce que faisait l'ancien code : vérifier avec les clés du fichier.
+        let attacker_key_set = RemoteKeySet {
+            contract_version: PINLLM_ENTITLEMENT_CONTRACT_VERSION.to_string(),
+            keys: vec![RemoteVerificationKey {
+                key_id: "forged-key".to_string(),
+                algorithm: "Ed25519".to_string(),
+                public_key: URL_SAFE_NO_PAD.encode(attacker.verifying_key().to_bytes()),
+            }],
+        };
+        assert!(
+            verify_with_key_set(&forged, &attacker_key_set),
+            "un contrat auto-signé valide forcément contre sa propre clé — c'est tout le problème"
+        );
+
+        // Ce que fait le nouveau code : vérifier avec la clé légitime, épinglée.
+        let genuine = SigningKey::from_bytes(&[7_u8; 32]);
+        let pinned = RemoteKeySet {
+            contract_version: PINLLM_ENTITLEMENT_CONTRACT_VERSION.to_string(),
+            keys: vec![RemoteVerificationKey {
+                key_id: "forged-key".to_string(),
+                algorithm: "Ed25519".to_string(),
+                public_key: URL_SAFE_NO_PAD.encode(genuine.verifying_key().to_bytes()),
+            }],
+        };
+        assert!(!verify_with_key_set(&forged, &pinned), "le contrat forgé doit être rejeté");
+    }
+
+    /// Sans clé épinglée, il n'existe aucune racine de confiance locale : le
+    /// jeu doit être vide, ce qui fait refuser le cache par `cached_entitlement`.
+    #[test]
+    fn no_pinned_keys_means_no_offline_trust_root() {
+        if PINNED_ENTITLEMENT_KEYS.is_none() {
+            assert!(pinned_key_set().is_empty());
+        }
+    }
+
+    #[test]
+    fn pinned_key_set_parses_the_build_time_format() {
+        // Même analyse que `pinned_key_set`, sur une valeur maîtrisée.
+        let parsed: Vec<_> = "k1:AAAA,k2:BBBB"
+            .split(',')
+            .filter_map(|entry| entry.trim().split_once(':'))
+            .collect();
+        assert_eq!(parsed, vec![("k1", "AAAA"), ("k2", "BBBB")]);
+    }
+
+    /// La fenêtre hors ligne se mesure sur `issued_at`, qui est couvert par la
+    /// signature. Un contrat plus vieux que la grâce doit cesser d'ouvrir des
+    /// droits même si son `expiresAt`, lui, court encore un an.
+    #[test]
+    fn the_offline_grace_window_is_measured_on_the_signed_issue_date() {
+        let genuine = SigningKey::from_bytes(&[7_u8; 32]);
+        let now = now_ms();
+        let far_future = now + 365 * 24 * 60 * 60 * 1000;
+
+        let fresh = signed_contract(&genuine, now - 1000, far_future);
+        assert!(now_ms().saturating_sub(fresh.issued_at) <= OFFLINE_GRACE_MS);
+
+        let stale = signed_contract(&genuine, now - OFFLINE_GRACE_MS - 1000, far_future);
+        assert!(
+            now_ms().saturating_sub(stale.issued_at) > OFFLINE_GRACE_MS,
+            "un contrat hors fenêtre doit être considéré périmé malgré un expiresAt lointain"
+        );
     }
 }

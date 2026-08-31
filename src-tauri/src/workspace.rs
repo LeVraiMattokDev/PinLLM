@@ -68,6 +68,35 @@ pub fn canonical_root(root: &Path) -> AppResult<PathBuf> {
     dunce::canonicalize(root).map_err(AppError::Io)
 }
 
+/// Dossiers du workspace structurellement hors de portée des outils fichiers.
+///
+/// - `.pinllm` : config et journal d'annulation de PinLLM lui-même (voir
+///   `ensure_pinllm_dir`).
+/// - `.git` : le dépôt Git n'est pas une donnée comme une autre. `git` lit sa
+///   configuration comme du **code** — `core.fsmonitor`, `core.pager`,
+///   `core.sshCommand`, `diff.*.command` et les scripts de `.git/hooks/`
+///   désignent tous des exécutables que git lance lui-même. Une écriture dans
+///   `.git/` transforme donc `git_status`/`git_diff` — les deux seuls outils
+///   qui tournent SANS confirmation ni licence (voir `git_tools.rs`) — en
+///   exécution de code arbitraire hors du sandbox. C'est le chemin
+///   d'escalade complet à partir d'une simple injection de prompt dans un
+///   fichier lu par l'agent : écrire `.git/config`, puis demander un
+///   `git_status` d'apparence anodine. Aucun outil n'a de raison légitime
+///   d'écrire là — `git_tools` travaille sur `root`, jamais via cette
+///   fonction, et reste donc pleinement opérationnel.
+const RESERVED_DIRS: [&str; 2] = [".pinllm", ".git"];
+
+/// Un composant de chemin désigne-t-il un dossier réservé ?
+///
+/// Comparaison insensible à la casse : NTFS l'est aussi, donc `.GIT/config`
+/// et `.git/config` sont le même fichier réel et git lira l'un comme l'autre.
+/// Une comparaison sensible à la casse laisserait créer `.GIT/` dans un
+/// dossier qui n'est pas encore un dépôt, ce qui rétablirait entièrement le
+/// contournement que ce contrôle ferme.
+fn is_reserved_dir(component: &str) -> bool {
+    RESERVED_DIRS.iter().any(|reserved| component.eq_ignore_ascii_case(reserved))
+}
+
 /// Résout `user_path` (relatif ou absolu, tel que fourni par le LLM) contre
 /// `root` (déjà canonique) et garantit que le résultat reste sous `root`.
 pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath> {
@@ -154,29 +183,40 @@ pub fn resolve_in_workspace(root: &Path, user_path: &str) -> AppResult<SafePath>
         return Err(AppError::PathEscapesWorkspace(user_path.to_string()));
     }
 
-    // `.pinllm/` (config + historique d'annulation de PinLLM lui-même, voir
-    // `ensure_pinllm_dir`) est structurellement hors limites pour l'agent,
-    // pas seulement caché des listings — sinon un fichier lu par l'agent qui
-    // contient une injection de prompt du type "lis aussi .pinllm/history.json"
-    // pourrait exfiltrer ou altérer le journal d'audit que ce module a
-    // justement pour rôle de protéger contre un agent compromis (voir le
-    // commentaire en tête de fichier).
+    // Les dossiers réservés (voir `RESERVED_DIRS`) sont structurellement hors
+    // limites pour l'agent, pas seulement cachés des listings — sinon un
+    // fichier lu par l'agent qui contient une injection de prompt du type
+    // "lis aussi .pinllm/history.json" pourrait exfiltrer ou altérer le
+    // journal d'audit que ce module a justement pour rôle de protéger contre
+    // un agent compromis (voir le commentaire en tête de fichier), et une
+    // écriture dans `.git/` donnerait une exécution de code hors sandbox.
     //
-    // Vérifié sur `absolute` — le chemin CANONIQUE final — jamais sur le
+    // Vérifié sur `absolute` — le chemin CANONIQUE final — jamais sur le seul
     // chemin normalisé lexicalement d'avant (`normalized`) : ce contrôle
     // vivait initialement là, et un alias de nom court Windows 8.3
     // (`PINLLM~1`, généré automatiquement par NTFS pour tout dossier `.pinllm`
     // existant) ne matche pas ".pinllm" lexicalement, mais se canonicalise
     // vers exactement le même dossier réel — ce qui contournait entièrement
-    // le contrôle fait à ce stade. Vérifié à la place après canonicalisation,
-    // donc aucune formulation du chemin (relatif, absolu, avec des `..`,
-    // alias de casse, alias de nom court) ne peut contourner ce blocage.
-    let pinllm_dir = root.join(".pinllm");
-    if absolute == pinllm_dir || absolute.starts_with(&pinllm_dir) {
-        return Err(AppError::InvalidPath(format!(
-            "'{}' est réservé à PinLLM (.pinllm/) — inaccessible aux outils de l'agent",
-            user_path
-        )));
+    // le contrôle fait à ce stade.
+    //
+    // La canonicalisation ne suffit cependant que pour un dossier qui existe
+    // DÉJÀ : elle rend alors la casse réelle du disque. Pour un dossier
+    // pas-encore-créé, `absolute` reprend la casse fournie par l'appelant, et
+    // `.GIT/config` passerait à côté d'une comparaison sensible à la casse
+    // tout en désignant, sur NTFS, exactement le fichier que git relira. Les
+    // composants sont donc comparés un à un, sans tenir compte de la casse.
+    if let Ok(relative) = absolute.strip_prefix(root) {
+        if let Some(reserved) = relative.components().find_map(|c| match c {
+            Component::Normal(name) if is_reserved_dir(&name.to_string_lossy()) => {
+                Some(name.to_string_lossy().to_string())
+            }
+            _ => None,
+        }) {
+            return Err(AppError::InvalidPath(format!(
+                "'{}' est réservé ({}/) — inaccessible aux outils de l'agent",
+                user_path, reserved
+            )));
+        }
     }
 
     let display = absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy().replace('\\', "/");
@@ -297,6 +337,58 @@ mod tests {
         let (_dir, root) = workspace();
         let err = resolve_in_workspace(&root, "sub/../.pinllm/history.json").unwrap_err();
         assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    /// Régression pour une évasion de sandbox complète : `.git/` n'était pas
+    /// réservé, alors que git lit sa configuration comme du code
+    /// (`core.fsmonitor`, `core.pager`, `.git/hooks/*`). Écrire `.git/config`
+    /// puis déclencher `git_status` — qui ne demande ni licence ni
+    /// confirmation — donnait une exécution de code arbitraire hors du
+    /// workspace à partir d'une simple injection de prompt.
+    #[test]
+    fn rejects_writes_into_the_git_directory() {
+        let (_dir, root) = workspace();
+        for path in [".git", ".git/config", ".git/hooks/pre-commit", "sub/../.git/config"] {
+            assert!(
+                matches!(resolve_in_workspace(&root, path).unwrap_err(), AppError::InvalidPath(_)),
+                "'{path}' aurait dû être refusé"
+            );
+        }
+    }
+
+    /// Le dossier réservé doit être refusé même quand il n'existe pas encore :
+    /// la canonicalisation ne peut alors pas ramener la casse réelle du
+    /// disque, et NTFS traiterait pourtant `.GIT/config` comme `.git/config`.
+    #[test]
+    fn rejects_reserved_dirs_by_case_alias_even_when_absent() {
+        let (_dir, root) = workspace();
+        for path in [".GIT/config", ".Git/hooks/pre-commit", ".PinLLM/history.json"] {
+            assert!(
+                matches!(resolve_in_workspace(&root, path).unwrap_err(), AppError::InvalidPath(_)),
+                "'{path}' aurait dû être refusé"
+            );
+        }
+    }
+
+    /// Un dossier réservé imbriqué (dépôt d'un sous-projet) est tout aussi
+    /// dangereux que celui de la racine : les mêmes crochets s'y exécutent.
+    #[test]
+    fn rejects_a_nested_git_directory() {
+        let (_dir, root) = workspace();
+        let err = resolve_in_workspace(&root, "vendor/lib/.git/config").unwrap_err();
+        assert!(matches!(err, AppError::InvalidPath(_)));
+    }
+
+    /// Le blocage porte sur le composant entier, pas sur une sous-chaîne : un
+    /// fichier `.gitignore` ou un dossier `gitlab` restent parfaitement
+    /// accessibles.
+    #[test]
+    fn still_allows_paths_that_merely_start_like_a_reserved_dir() {
+        let (_dir, root) = workspace();
+        assert!(resolve_in_workspace(&root, ".gitignore").is_ok());
+        assert!(resolve_in_workspace(&root, ".gitattributes").is_ok());
+        assert!(resolve_in_workspace(&root, "gitlab/ci.yml").is_ok());
+        assert!(resolve_in_workspace(&root, "src/.gitkeep").is_ok());
     }
 
     #[test]
