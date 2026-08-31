@@ -42,7 +42,29 @@ export async function openConversation(id: string): Promise<void> {
   store.setProductArea(conversation.mode === "work" ? "pincode" : "chat");
 }
 
+/** Levée quand la suppression est refusée parce qu'un tour est en cours. */
+export const CONVERSATION_BUSY =
+  "Une réponse est en cours dans cette conversation. Arrête-la avant de la supprimer.";
+
 export async function deleteConversation(id: string): Promise<void> {
+  const state = usePinLLMStore.getState();
+
+  // Supprimer la conversation affichée pendant que l'agent répond la faisait
+  // réapparaître, tronquée. L'enchaînement : `startNewConversation()` vide le
+  // store et attribue un nouvel id, la boucle agentique — qui tourne toujours —
+  // continue d'y écrire ses deltas et ses sorties d'outils, puis son `finally`
+  // appelle `persistCurrentConversation()`. Une conversation que la personne
+  // venait d'effacer était ainsi réécrite sur le disque sous un id neuf, avec
+  // la moitié de son contenu, et le tour en cours perdait ses messages
+  // antérieurs en cours de route.
+  //
+  // Le contrôle vit ici plutôt que dans le panneau d'historique : c'est la
+  // fonction que traverse toute suppression, quelle que soit l'interface qui la
+  // déclenche.
+  if (state.conversationId === id && state.agentRunning) {
+    throw new Error(CONVERSATION_BUSY);
+  }
+
   await api.deleteConversation(id);
   // Supprimer la conversation actuellement affichée ne doit pas laisser la
   // vue pointer sur un id qui n'existe plus côté backend.
